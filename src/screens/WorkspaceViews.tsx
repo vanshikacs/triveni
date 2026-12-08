@@ -5,6 +5,7 @@ import { useInterface, words } from '../lib/interface';
 import { request } from '../lib/live';
 import { human, saveFile, useTask, dateTime } from '../lib/workflow';
 import { AuditSearch } from './State';
+import Drishti from './Drishti';
 import directory from '../../data/department_directory.json';
 
 type Row={incident_id:string;department:string|null;summary:string;cases:string[];status:string;priority:string;area:string|null;overdue:boolean;first_review:number|null};
@@ -30,7 +31,8 @@ export default function WorkspaceViews({view,staff}:{view:string;staff:Staff}){
     view==='health'&&health?<div className="authority-grid">{[['Backend',health.ok?'Available':'Unavailable'],['AI service',health.llm_configured?'Provider configured':'Limited rules fallback'],['RELAY','Staff text and manual interpretation']].map(([key,v])=><article className="service-card" key={key}><Activity/><h2>{key}</h2><p>{v}</p></article>)}</div>:
     view==='updates'?<section className="panel p-5"><p>Recent authorized events · refreshes every 20 seconds</p>{ready&&!events.length&&<p>No events recorded yet.</p>}<ol className="event-stream">{events.slice(0,40).map(e=><li key={e.seq}><time>{dateTime(e.at)}</time><strong>{human(e.action)}</strong><span>{e.actor}</span><a href={'#desk/'+e.case_id}>View case →</a></li>)}</ol></section>:ready&&<>
       <div className="metric-grid">{[[ClipboardList,'Citizen complaints',rows.reduce((n,r)=>n+r.cases.length,0)],[ListChecks,'Unique incidents',rows.length],[Siren,'Priority incidents',rows.filter(r=>r.priority==='P1').length],[Activity,'Overdue review',rows.filter(r=>r.overdue&&!r.first_review).length]].map(([Icon,name,value])=>{const Glyph=Icon as typeof Activity;return <article key={String(name)}><Glyph size={19}/><strong>{String(value)}</strong><span>{String(name)}</span></article>;})}</div>
-      <section className="panel p-5 space-y-3"><div className="page-title"><h2>{view==='reports'?'Incident report register':'Department work items'}</h2>{view==='reports'&&<button className="quiet-btn" onClick={()=>saveFile('triveni-scoped-incidents.json',list)}><Download size={15}/>Export displayed</button>}</div>
+      <section className="panel p-5 space-y-3"><div className="page-title"><h2>{view==='reports'?'Incident report register':'Department work items'}</h2>{view==='reports'&&<button className="quiet-btn" disabled={task.busy||!list.length} onClick={()=>void task.run(async()=>{const data=await request('/officer/export',headers,{kind:'incidents',ids:list.map(r=>r.incident_id)});saveFile('triveni-scoped-incidents.json',data);})}><Download size={15}/>Export displayed</button>}</div>
       <label>Search incidents<input className="field" value={q} onChange={e=>setQ(e.target.value)}/></label>{!list.length&&<p>No matching incidents.</p>}{list.map(r=><a className="report-row" href={'#desk/'+r.cases[0]} key={r.incident_id}><span className={'status-pill '+(r.priority==='P1'?'critical':'')}>{r.priority}</span><div><strong>{r.summary}</strong><small>{r.area||'Area unverified'} · {r.cases.length} case(s) · {human(r.status)}</small></div><ArrowRight size={17}/></a>)}</section></>}
+    {view==='reports'&&<Drishti token={staff.token}/>}
   </section>;
 }

@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+import secrets
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -17,8 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from .datasets import database_path
 from .intelligence import Category, Urgency, VERSION, desks, deterministic, features, incident_candidates, locations, resolve, safety, ASSETS
 from .model import Run, assess
+from .observations import distance, pin, reports as observations
+from .intelligence import DANGER,norm
 
 request_ref = ContextVar("triveni_request_ref",default=None)
+request_method = ContextVar("triveni_method",default="GET")
+request_path = ContextVar("triveni_path",default="")
 router = APIRouter(prefix="/api")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS triage_incidents(id TEXT PRIMARY KEY);
@@ -65,6 +70,12 @@ def initialize():
     for alias,account in accounts.items():
         token=account.get("token","")
         areas=account.get("location_ids")
+        role=account.get("role","department_officer")
+        responder_desks={"police_responder":"TRV-police","medical_responder":"TRV-health","fire_responder":"TRV-fire","municipal_responder":"TRV-municipal"}
+        if role not in {"department_officer","department_supervisor","emergency_operator","auditor","district_administrator",*responder_desks}:
+            raise ValueError("Unknown staff role in TRIVENI_DESK_ACCOUNTS.")
+        if role in responder_desks and account.get("department")!=responder_desks[role] or role=="district_administrator" and not areas:
+            raise ValueError("Configure matching responder departments and explicit district administrator areas.")
         if areas is not None and (not isinstance(areas,list) or not areas or any(not isinstance(i,str) or i not in locations() for i in areas)):
             raise ValueError("Desk location_ids must contain verified LGD identifiers.")
         if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,45}",alias) or account.get("department") not in valid
@@ -76,6 +87,7 @@ def initialize():
     with connection() as db:
         db.executescript(SCHEMA)
         db.executescript((Path(__file__).parent/"migrations/003_operations.sql").read_text(encoding="utf8"))
+        db.executescript((Path(__file__).parent/"migrations/005_coordination.sql").read_text(encoding="utf8"))
 
 
 def dump(value):
@@ -84,7 +96,7 @@ def dump(value):
 
 def link_candidates(db,row,category):
     # A later caption can distinguish two assets. Use observation times for the incident window.
-    reports=db.execute("""SELECT id,incident_id,text,location_id,received,json_extract(current,'$.category') AS category
+    reports=db.execute("""SELECT id,incident_id,text,location_id,location_label,received,json_extract(current,'$.category') AS category
         FROM triage_cases WHERE location_id=? AND received BETWEEN ? AND ? AND incident_id!=?
         AND json_extract(current,'$.category')=? ORDER BY received DESC LIMIT 250""",
         (row["location_id"],row["received"]-72*3600,row["received"]+72*3600,row["incident_id"],category)).fetchall()
@@ -97,10 +109,21 @@ def link_candidates(db,row,category):
         items=captions[r["id"]]
         return {**dict(r),"text":" ".join([r["text"]]+[c["caption"] for c in items]),"captions":[c["id"] for c in items]}
     current=with_captions(row)
-    peers=[with_captions(r) for r in reports]
+    point=pin(row["location_label"])
+    peers=[]
+    distances={}
+    for r in reports:
+        other=pin(r["location_label"])
+        if point and other:
+            meters=distance(point,other)
+            if meters>300+(point["accuracy_m"] or 0)+(other["accuracy_m"] or 0):
+                continue
+            distances["report:"+r["id"]]=meters
+        peers.append(with_captions(r))
     matches=incident_candidates(current["text"],category,row["location_id"],row["received"],peers)
     sources={"report:"+r["id"]:r["captions"] for r in peers}
     for match in matches:
+        match["incident_pin_distance_m"]=distances.get(match["evidence_ref"])
         match["evidence_refs"]=["report:"+row["id"],match["evidence_ref"],*current["captions"],*sources[match["evidence_ref"]]]
     return matches
 
@@ -133,10 +156,18 @@ def digest(token):
 
 def owner(row, token):
     if not token or not hmac.compare_digest(row["owner_hash"], digest(token)):
-        raise HTTPException(404, "Case unavailable.")
+        with connection() as db:
+            if not token or not db.execute("SELECT 1 FROM citizen_wallet WHERE case_id=? AND recovery_hash=?",(row["id"],digest(token))).fetchone():
+                raise HTTPException(404, "Case unavailable.")
 
 
-def staff(header, *, reviewer=False):
+def profile(actor):
+    if actor.startswith("desk/"):
+        return json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}").get(actor.split("/")[2],{}).get("role","department_officer")
+    return "state_administrator" if actor=="reviewer" else "emergency_operator"
+
+
+def raw_actor(header, *, reviewer=False):
     officer = os.getenv("TRIVENI_OFFICER_TOKEN", "")
     admin = os.getenv("TRIVENI_REVIEWER_TOKEN", "")
     supplied = (header or "").removeprefix("Bearer ")
@@ -154,6 +185,49 @@ def staff(header, *, reviewer=False):
     raise HTTPException(403, "Authorized staff credential required.")
 
 
+def staff(header, *, reviewer=False):
+    supplied=(header or "").removeprefix("Bearer ")
+    if supplied.startswith("TS-") and header.startswith("Bearer "):
+        with connection() as db:
+            entry=db.execute("SELECT * FROM staff_sessions WHERE hash=? AND expires>?",(digest(supplied),time.time())).fetchone()
+        if not entry:
+            raise HTTPException(403,"Staff session expired. Sign in again.")
+        actor=entry["actor"]
+        key=(json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}").get(actor.split("/")[-1],{}).get("token","") if actor.startswith("desk/")
+             else os.getenv("TRIVENI_REVIEWER_TOKEN" if actor=="reviewer" else "TRIVENI_OFFICER_TOKEN",""))
+        if not key or digest(key)!=entry["credential_digest"] or reviewer and actor!="reviewer" or (
+                actor.startswith("desk/") and json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}").get(actor.split("/")[-1],{}).get("department")!=actor.split("/")[1]):
+            raise HTTPException(403,"Staff access unavailable.")
+    else:
+        actor=raw_actor(header,reviewer=reviewer)
+    export=request_path.get()=="/api/officer/export"
+    if profile(actor) in {"auditor","district_administrator"} and request_method.get() not in {"GET","HEAD"} and not export:
+        raise HTTPException(403,"This account has read-only access.")
+    if profile(actor).endswith("_responder") and request_method.get()=="POST" and not any(
+            p in request_path.get() for p in ("/relay/","/assistance/","/interpret","/position")):
+        raise HTTPException(403,"Responder access is limited to invited consultations and handovers.")
+    return actor
+
+
+@router.post("/staff/login")
+def login(authorization:str=Header(default="")):
+    actor=raw_actor(authorization)
+    token="TS-"+secrets.token_urlsafe(32)
+    expires=time.time()+3600
+    with connection(True) as db:
+        db.execute("DELETE FROM staff_sessions WHERE expires<=?",(time.time(),))
+        db.execute("INSERT INTO staff_sessions VALUES(?,?,?,?)",(digest(token),actor,digest(authorization[7:]),expires))
+    parts=actor.split("/")
+    return dict(token=token,expires=expires,role=parts[0],profile=profile(actor),identity=parts[-1],department=parts[1] if len(parts)>1 else None)
+
+
+@router.post("/staff/logout")
+def logout(authorization:str=Header(default="")):
+    with connection(True) as db:
+        db.execute("DELETE FROM staff_sessions WHERE hash=?",(digest(authorization.removeprefix("Bearer ")),))
+    return {"signed_out":True}
+
+
 @router.get("/officer/session")
 def session(authorization: str = Header(default="")):
     actor=staff(authorization)
@@ -166,7 +240,7 @@ def allowed(actor, row):
     if not actor.startswith("desk/"):
         return True
     areas=desk_areas(actor)
-    return (json.loads(row["current"] or "{}").get("suggested_department") == actor.split("/")[1]
+    return ((profile(actor)=="district_administrator" or json.loads(row["current"] or "{}").get("suggested_department") == actor.split("/")[1])
             and (areas is None or row["location_id"] in areas))
 
 
@@ -194,6 +268,11 @@ def present(row, *, internal=False):
         d["subcategory"] = next(iter(assets)) if len(assets)==1 else None
         d["potential_incident_ids"] = [c["incident_id"] for c in json.loads(row["candidates"])] if internal else []
         d["evidence_refs"] = ["report:"+row["id"]]
+        candidates=sorted({desk for tag in d.get("emergency_indicators",data["safety"]) if tag in DANGER for desk in desks(DANGER[tag][0],row["location_id"])})
+        d.update(**observations(row["text"]),normalized_description=norm(row["text"]),reported_position=pin(row["location_label"]),
+                 secondary_departments=[v for v in candidates if v!=d["suggested_department"]],
+                 decision_basis="Officer review" if row["reviewed"] else "Safety screen and jurisdiction validation",
+                 severity="possible immediate danger" if d["urgency"]=="P1" else "no immediate danger identified")
         d["clarification_question"] = ("Which village, ward or nearby landmark is affected?" if not row["location_id"]
                                       else "What happened and which asset is affected?" if d.get("missing_information") or d.get("uncertainty") else None)
     return data
@@ -203,6 +282,7 @@ class Intake(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
     text: str = Field(min_length=1, max_length=4000)
+    emergency: bool = False
     location_id: str | None = Field(default=None, max_length=90)
     location: str = Field(default="", max_length=300)
 
@@ -231,7 +311,7 @@ def receive(body: Intake, x_case_token: str):
             intake_event = db.execute("SELECT payload FROM triage_log WHERE case_id=? AND action='received' ORDER BY seq LIMIT 1",
                                       (existing["id"],)).fetchone()
             initial_loc = json.loads(intake_event["payload"]).get("location_id", existing["location_id"])
-            if (existing["text"], initial_loc, existing["location_label"]) != (body.text, loc, body.location):
+            if (existing["text"], initial_loc, existing["location_label"],json.loads(intake_event["payload"]).get("emergency",False)) != (body.text, loc, body.location,body.emergency):
                 raise HTTPException(409, "This submission key already belongs to another report.")
             cid = existing["id"]
         else:
@@ -241,7 +321,9 @@ def receive(body: Intake, x_case_token: str):
             db.execute("""INSERT INTO triage_cases(id,receipt,owner_hash,text,location_id,location_label,received,
                        stage,safety,incident_id) VALUES(?,?,?,?,?,?,?,'received','[]',?)""",
                        (cid,str(body.request_id),digest(x_case_token),body.text,loc,body.location,time.time(),incident))
-            audit(db, cid, "received", "citizen",location_id=loc,decision={"stage":"received","incident_id":incident},
+            if body.emergency:
+                db.execute("UPDATE triage_cases SET safety=? WHERE id=?",(dump(["other_immediate_danger"]),cid))
+            audit(db, cid, "received", "citizen",location_id=loc,emergency=body.emergency,decision={"stage":"received","incident_id":incident},
                   reason="Citizen submitted a new report.")
     # Receipt is durable before triage. Even a process crash here leaves a retriable case.
     with connection(True) as db:
@@ -249,6 +331,9 @@ def receive(body: Intake, x_case_token: str):
             return present(row_for(db,cid))
         findings, flags = safety(body.text)
         indicators = [item[0] for item in findings]
+        if body.emergency and not indicators:
+            indicators.append("other_immediate_danger")
+            flags.append("citizen_requested_urgent_review")
         db.execute("UPDATE triage_cases SET safety=? WHERE id=?", (dump(indicators), cid))
         audit(db, cid, "safety_screened", "rules", rule_version=VERSION, indicators=indicators,
               uncertainty=flags, urgency="P1" if indicators else None,decision={"indicators":indicators},
@@ -307,6 +392,13 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
         d = deterministic(row["text"], row["location_id"], row["location_label"])
         run = Run(d,None,"analysis_interrupted",round((time.perf_counter()-started)*1000,2),None,0)
     d = run.decision
+    scores,semantic_state={},None
+    if os.getenv("TRIVENI_EMBEDDING_MODEL") and row["lease"] is None:
+        from .semantic import similarities
+        with connection() as db:
+            preliminary=link_candidates(db,row,d.category)
+            peers={v["evidence_ref"]:row_for(db,v["evidence_ref"].removeprefix("report:"))["text"] for v in preliminary}
+        scores,semantic_state=await similarities(row["text"],peers)
     with connection(True) as db:
         current = row_for(db, cid)
         if current["lease"] != lease:
@@ -315,6 +407,12 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
             audit(db,cid,"analysis_superseded","engine",**run.audit())
             return present(row_for(db,cid))
         candidates = link_candidates(db,current,d.category)
+        if semantic_state:
+            for item in candidates:
+                item["semantic_similarity"]=scores.get(item["evidence_ref"])
+            candidates.sort(key=lambda v:v.get("semantic_similarity") if v.get("semantic_similarity") is not None else -2,reverse=True)
+            audit(db,cid,"semantic_rerank","engine",model_version=os.getenv("TRIVENI_EMBEDDING_MODEL"),
+                  decision=semantic_state,evidence_refs=[v["evidence_ref"] for v in candidates])
         stage = ("fallback_review" if run.fallback else "urgent_review" if d.urgency=="P1" else
                  "manual_review" if d.uncertainty or d.missing_information or candidates else "recommended")
         metadata = run.audit()

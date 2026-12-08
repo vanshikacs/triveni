@@ -48,7 +48,9 @@ def check(url,db,officer,reviewer):
         desk.get_by_role("button",name="Save evidence").click()
         expect(desk.get_by_label("Completion evidence")).not_to_have_value("")
         desk.get_by_label("Action note").fill("Repair complete. Please check the water supply.")
-        desk.get_by_role("button",name="Save incident action").click()
+        with desk.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/action")) as submitted:
+            desk.get_by_role("button",name="Save incident action").click()
+        assert submitted.value.ok
         expect(desk.get_by_text("Repair complete. Please check the water supply.",exact=True)).to_be_visible()
         citizen.get_by_role("button",name="Refresh timeline").click()
         citizen.get_by_label("Resolution feedback").fill("Water is running again.")

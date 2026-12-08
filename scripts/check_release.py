@@ -14,7 +14,7 @@ def check():
            Path(p).suffix in {".db",".sqlite3",".sqlite"} for p in tracked):
         raise ValueError("Private environment or database tracked in Git")
     env=dotenv_values(ROOT/".env")
-    private=[v for k,v in env.items() if v and k.endswith(("_TOKEN","_API_KEY","_SECRET"))]
+    private=[v for k,v in env.items() if v and k.endswith(("_TOKEN","_API_KEY","_SECRET","_CERTIFICATE"))]
     private.extend(a["token"] for a in json.loads(env.get("TRIVENI_DESK_ACCOUNTS") or "{}").values())
     public=[p for p in (ROOT/"dist").rglob("*") if p.is_file()]
     assert public and (ROOT/"dist/index.html").is_file(),"Build first"

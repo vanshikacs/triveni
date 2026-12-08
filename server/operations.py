@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
 
-from .cases import audit, connection, dump, link_candidates, owner, present, row_for, scoped, staff
+from .cases import audit, connection, dump, link_candidates, owner, present, profile, row_for, scoped, staff
 from .intelligence import Category, DANGER, desks, directory, language, norm, safety
 
 router = APIRouter(prefix="/api")
@@ -31,7 +31,7 @@ class Evidence(Form):
 
 
 class Action(Form):
-    action: Literal["accept","assign","progress","transfer","clarify","resolve","escalate","approve_brief","message","reopen"]
+    action: Literal["accept","assign","progress","transfer","clarify","resolve","escalate","approve_brief","message","reopen","reject","verify"]
     revision: int = Field(ge=0)
     note: str = Field(min_length=3, max_length=800)
     assignee: str | None = Field(default=None,min_length=2,max_length=60)
@@ -95,6 +95,7 @@ def evidence_rows(db,row):
 def ticket_detail(db,row,*,staff_view=False):
     cid,iid = row["id"],row["incident_id"]
     record = present(row)
+    record["updated_at"]=db.execute("SELECT max(at) FROM triage_log WHERE case_id=?",(cid,)).fetchone()[0] or row["received"]
     record["emergency_desks"]=sorted({desk for tag in record["safety"] if tag in DANGER
                                       for desk in desks(DANGER[tag][0],row["location_id"])})
     if staff_view and row["original"]:
@@ -262,7 +263,22 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
         kind={"accept":"assignment_accepted","assign":"officer_assigned","progress":"status_updated",
               "clarify":"clarification_requested","transfer":"department_transferred","resolve":"resolution_submitted",
               "escalate":"emergency_escalated" if row["safety"]!="[]" else "issue_escalated",
-              "reopen":"complaint_reopened","approve_brief":"officer_approved_action","message":"staff_message"}[action]
+              "reopen":"complaint_reopened","approve_brief":"officer_approved_action","message":"staff_message",
+              "verify":"complaint_verified","reject":"complaint_rejected"}[action]
+        if status=="rejected" and action not in {"message","reopen"}:
+            raise HTTPException(409,"Reopen this decision before taking further work actions.")
+        if action=="reject":
+            if profile(actor) not in {"department_supervisor","state_administrator"}:
+                raise HTTPException(403,"Supervisor review required.")
+            if status not in {"new","under_review","clarification_required","transferred"} or any(m["safety"]!="[]" for m in linked):
+                raise HTTPException(409,"Active repairs and possible emergencies require officer review.")
+            status="rejected"
+        elif action=="verify":
+            if status not in {"new","under_review","clarification_required","transferred"}:
+                raise HTTPException(409,"This incident has already progressed beyond intake.")
+            status="intake_verified"
+        elif action=="clarify" and status in {"new","under_review","transferred","intake_verified"}:
+            status="clarification_required"
         if action in {"accept","assign"}:
             if not desk or status in {"awaiting_feedback","verified"}:
                 raise HTTPException(409,"Review routing or reopen the incident before assignment.")
@@ -272,7 +288,7 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
             if status in {"awaiting_feedback","verified"} or not body.department or body.department==desk or any(
                     body.department not in desks(body.category,m["location_id"]) for m in linked):
                 raise HTTPException(422,"Choose a different eligible department for all linked cases.")
-            assignee,status=None,"new"
+            assignee,status=None,"transferred"
             for m in linked:
                 current=json.loads(m["current"] or "{}")
                 db.execute("""UPDATE triage_cases SET current=?,stage='reviewed',reviewed=1,lease=NULL,lease_until=NULL,
@@ -289,7 +305,7 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
                     raise HTTPException(422,"Attach fresh officer completion evidence for this repair.")
                 status,cycle="awaiting_feedback",cycle+1
         elif action=="reopen":
-            if status not in {"awaiting_feedback","verified"}:
+            if status not in {"awaiting_feedback","verified","rejected"}:
                 raise HTTPException(409,"Choose a submitted repair to reopen.")
             status="reopened"
         elif action=="escalate":

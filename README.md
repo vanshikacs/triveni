@@ -1,5 +1,15 @@
 # TRIVENI AI · Team SheCodes
 
+Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the five guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
+
+| Release guide | Contents |
+|---|---|
+| [Feature completion](FEATURE_COMPLETION.md) | Six modules, verified workflows, limitations and the legacy approval boundary |
+| [Architecture](ARCHITECTURE.md) | Case ownership, safety, routing, evidence, rooms, persistence and cost |
+| [AI evaluation](AI_EVALUATION.md) | Endpoint results, multilingual errors, latency and reproducibility |
+| [Security](SECURITY.md) | Roles, private receipts, cryptographic boundaries and deployment controls |
+| [Jury guide](JURY_DEMO.md) | Five isolated interactive exercises, public outcomes and pilot proposition |
+
 **Every voice matters. Every incident finds its way.**
 
 Idea-stage prototype for the AI Kaushal Hackathon 2026 (use case: *Universal Intake, Triage & Routing Engine*, CM Office / IT & Electronics Department, Government of Uttar Pradesh). Team: Vanshika Saxena (lead), Samridhhi Tripathi, Sumaiya Khan.

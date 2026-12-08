@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from .cases import allowed, audit, connection, desk_areas, staff
+from .cases import allowed, audit, connection, desk_areas, profile, staff
 from .intelligence import ASSETS, desks, features, locations
 from .model import settings
 from .operations import DESKS, Form, work
@@ -153,7 +153,7 @@ def state(authorization:str=Header(default="")):
 def explorer(q:str=Query("",max_length=90),actor_filter:str=Query("",max_length=80),entity:str=Query("",max_length=90),
              since:float=0,until:float=1e12,before_seq:int=2**62,authorization:str=Header(default="")):
     actor=staff(authorization)
-    scope=actor.split("/")[1] if actor.startswith("desk/") else None
+    scope=actor.split("/")[1] if actor.startswith("desk/") and profile(actor)!="district_administrator" else None
     areas=desk_areas(actor)
     area_json=json.dumps(areas) if areas is not None else None
     with connection() as db:

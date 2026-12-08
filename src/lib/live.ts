@@ -41,6 +41,12 @@ export function receipts(): Ticket[] {
 export function remember(t: Ticket) {
   sessionStorage.setItem(archiveKey,JSON.stringify([t,...receipts().filter(x=>x.request_id!==t.request_id)]));
 }
+export function startNewIntake(){
+  try {
+    const latest:Ticket|null=JSON.parse(sessionStorage.getItem(ticketKey)||'null');
+    if(latest&&receipts().some(r=>r.request_id===latest.request_id))sessionStorage.removeItem(ticketKey);
+  } catch { /* An unconfirmed receipt stays available for recovery. */ }
+}
 const describe = (err: unknown) => err instanceof Error ? err.message : 'The service could not be reached.';
 
 export function useReceipt(enabled: boolean) {
@@ -74,10 +80,10 @@ export function useReceipt(enabled: boolean) {
     if(active.current) setRecord(r);
   }
   return {record, busy, error, ticket,
-    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>) => run(async () => {
+    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>, emergency=false) => run(async () => {
       const t = ticket ?? {request_id:crypto.randomUUID(), token:crypto.randomUUID()+crypto.randomUUID()};
       sessionStorage.setItem(ticketKey,JSON.stringify(t)); setTicket(t);
-      const r = await request<LiveCase>('/cases',headersFor(t),{request_id:t.request_id,text,location,location_id});
+      const r = await request<LiveCase>('/cases',headersFor(t),{request_id:t.request_id,text,location,location_id,emergency});
       remember(t);
       if(active.current) setRecord(r);
       if(attach) await attach(t);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Drishti from './Drishti';
 import { request } from '../lib/live';
 import { Button } from '../components/ui';
 import { dateTime, human, saveFile, useTask } from '../lib/workflow';
@@ -29,7 +30,7 @@ export function AuditSearch({token}:{token:string}) {
       <label>Until<input className="field" type="datetime-local" value={to} onChange={e=>setTo(e.target.value)}/></label>
       <Button disabled={task.busy}>Search audit</Button></form>
     {task.error&&<p role="alert">{task.error}</p>}{searched&&!rows.length&&<p>No matching events.</p>}
-    {!!rows.length&&<><Button onClick={()=>saveFile('triveni-audit.json',rows)}>Export displayed events ({rows.length})</Button>
+    {!!rows.length&&<><Button disabled={task.busy} onClick={()=>void task.run(async()=>{const data=await request('/officer/export',{Authorization:'Bearer '+token},{kind:'audit',ids:rows.map(r=>String(r.seq))});saveFile('triveni-audit.json',data);})}>Export displayed events ({rows.length})</Button>
       <div className="max-h-96 overflow-y-auto">{rows.map(r=><details className="border-b hairline py-1" key={r.seq}><summary>#{r.seq} · {human(r.action)} · {r.actor} · {dateTime(r.at)}</summary>
         <dl className="audit-fields">{Object.entries({'Case':r.case_id,'Actor / role':r.actor+' / '+(r.payload.role||r.actor),'Decision source':r.payload.source,'Entity':r.payload.entity_id||r.case_id,'Previous state':r.payload.previous,'Updated state':r.payload.decision,'Correction reason':r.payload.reason||r.payload.reason_ref,'Evidence':r.payload.evidence_refs}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value==null?'—':typeof value==='object'?JSON.stringify(value):String(value)}</dd></div>)}</dl><a className="review-link" href={'#desk/'+r.case_id}>Open case and referenced field notes →</a><details><summary>Raw event</summary><pre className="text-xs whitespace-pre-wrap break-all">{JSON.stringify(r.payload,null,2)}</pre></details></details>)}</div>
       {rows.length%200===0&&<Button onClick={()=>void task.run(()=>search(true))}>Load older events</Button>}</>}
@@ -60,6 +61,6 @@ export default function State({token}:{token:string}){
           const next=!r?'propose':r.status==='proposed'?'activate':r.status==='active'?'retire':'';
           return <div className="border-b hairline py-2" key={e.decision_seq}>#{e.decision_seq} · {e.category} → {e.department} · {e.location_id} · {e.assets.join(', ')} {r&&<strong> v{r.version} {r.status}</strong>}
             {next&&<Button disabled={task.busy} onClick={()=>void task.run(async()=>{await request('/officer/routing-changes/'+e.decision_seq,{Authorization:'Bearer '+token},{action:next});await load();})}>{next} routing rule</Button>}</div>;})}</section>
-      <AuditSearch token={token}/>
+      <Drishti token={token}/><AuditSearch token={token}/>
     </>}{task.error&&<p role="alert">{task.error}</p>}</section>;
 }

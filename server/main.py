@@ -11,12 +11,18 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
-from .cases import Intake, connection, initialize, process, receive, request_ref, router
+from .cases import Intake, connection, initialize, process, receive, request_ref, request_method, request_path, router
 from .datasets import ROOT, database_path, read_demo
 from .model import settings
 from .operations import router as work_router
 from .governance import router as state_router
 from .limits import IntakeLimits
+from .coordination import router as coordination_router
+from .accounts import router as accounts_router
+from .jury import router as jury_router
+from .insights import router as insights_router
+from .voice_agent import router as voice_router
+from .tactical import router as tactical_router
 
 
 @asynccontextmanager
@@ -28,16 +34,24 @@ async def lifespan(app):
 app = FastAPI(title="TRIVENI intake and safety", version="2.0", lifespan=lifespan)
 origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4173")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
-                   allow_methods=["POST","GET"], allow_headers=["Authorization","Content-Type","X-Case-Token"])
+                   allow_methods=["POST","GET"], allow_headers=["Authorization","Content-Type","X-Case-Token","X-Room-Token","X-Jury-Token"])
 app.add_middleware(IntakeLimits)
 app.include_router(router)
 app.include_router(work_router)
 app.include_router(state_router)
+app.include_router(coordination_router)
+app.include_router(accounts_router)
+app.include_router(jury_router)
+app.include_router(insights_router)
+app.include_router(voice_router)
+app.include_router(tactical_router)
 
 
 @app.middleware("http")
 async def request_metadata(request:Request,call_next):
     token=request_ref.set(uuid4().hex)
+    method=request_method.set(request.method)
+    path=request_path.set(request.url.path)
     try:
         response=await call_next(request)
         if request.url.path.startswith("/api/"):
@@ -47,6 +61,8 @@ async def request_metadata(request:Request,call_next):
         response.headers["X-Content-Type-Options"]="nosniff"
         return response
     finally:
+        request_path.reset(path)
+        request_method.reset(method)
         request_ref.reset(token)
 
 
