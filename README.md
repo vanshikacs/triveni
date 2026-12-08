@@ -1,12 +1,15 @@
 # TRIVENI AI · Team SheCodes
 
+[Five-case jury workspace, channel setup and acceptance results](docs/CHANNEL_RELEASE.md)
+
+
 [9 December integration report and 38 release checks](docs/INTEGRATION_RELEASE.md) · [Open the citizen incident and department map](http://localhost:5174/#locations)
 
 ## Open TRIVENI AI
 
 Use the citizen portal to report an issue, follow a receipt, open its map, or exchange messages. Staff sign in to the department overview using the same shell. The guided jury includes a clearly labelled fictional incident workspace. [Citizen portal](http://localhost:5173/#home) · [Department overview](http://localhost:5173/#overview) · [Guided jury](http://localhost:5173/#jury)
 
-Private text, photos, audio replies and authorized voice/video sessions are available under **Messages**. **Assigned Incidents** includes casework and officer corrections. **Performance and Analytics** includes quarterly inspections, AI evaluation and state-level analysis. **Reports and Audit** includes the scoped incident register and audit history.
+Private text, photos, audio replies and authorized voice/video sessions are available under **Chat / JanVaani** for citizens and **Messages** for staff. **Assigned Incidents** includes casework and officer corrections. **Performance and Analytics** includes quarterly inspections, AI evaluation and state-level analysis. **Reports and Audit** includes the scoped incident register and audit history.
 
 ### Incident Map
 

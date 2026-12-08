@@ -15,8 +15,8 @@ export type Conversation = {
   headers: Record<string, string>;
   supporting?: boolean;
   received?:number;
-  update?:string;
   workStatus?:string;
+  update?:string;
 };
 export function receiptEntry(d: Detail, headers: Record<string, string>): Conversation {
   const c = d.case,
@@ -26,7 +26,7 @@ export function receiptEntry(d: Detail, headers: Record<string, string>): Conver
     id: c.id,
     received:c.received,workStatus:d.work.status,update:d.timeline.at(-1)?.note || undefined,
     incident: c.incident_id,
-    title: p?.category || 'Awaiting assessment',
+    title: p?.summary || p?.category || 'Awaiting assessment',
     department: p?.suggested_department || null,
     status: d.case_status,
     location: d.location || c.location_id || '',
@@ -63,9 +63,9 @@ export function useCaseDirectory(token?: string, enabled = true) {
         for (const r of result.incidents)
           for (const id of r.cases)
             items.push({
-              id,
+              id, received:r.received,
               incident: r.incident_id,
-              title: r.category || 'Awaiting review',
+              title: r.summary || r.category || 'Awaiting review',
               department: r.department,
               status: r.status,
               location: r.address || r.area || '',

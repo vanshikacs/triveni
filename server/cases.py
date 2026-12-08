@@ -97,7 +97,13 @@ def initialize():
             db.executescript((Path(__file__).parent/"migrations/010_recognition.sql").read_text(encoding="utf8"))
         if not db.execute("SELECT 1 FROM schema_versions WHERE version=11").fetchone():
             db.executescript((Path(__file__).parent/"migrations/011_integration.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=12").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/012_channels.sql").read_text(encoding="utf8"))
 
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=13").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/013_progress.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=14").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/014_wa_receipts.sql").read_text(encoding="utf8"))
 
 def dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -169,7 +175,9 @@ def owner(row, token):
     if not token or not hmac.compare_digest(row["owner_hash"], digest(token)):
         with connection() as db:
             if not token or not db.execute("""SELECT 1 FROM citizen_wallet WHERE recovery_hash=? AND
-                    (case_id=? OR case_id=(SELECT parent FROM child_tickets WHERE child=?))""",(digest(token),row["id"],row["id"])).fetchone():
+                    (case_id=? OR case_id=(SELECT parent FROM child_tickets WHERE child=?))
+                    UNION ALL SELECT 1 FROM wa_case_sources WHERE case_id=? AND web_hash=?""",
+                    (digest(token),row["id"],row["id"],row["id"],digest(token))).fetchone():
                 raise HTTPException(404, "Case unavailable.")
 
 

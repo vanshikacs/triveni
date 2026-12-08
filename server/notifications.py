@@ -21,32 +21,36 @@ EVENTS={"department_recommended","department_transferred","officer_assigned","em
 def enqueue(db,cid,action,key,fields):
     from .twilio_wa import queue_update
     queue_update(db,cid,action,key)
-    if action in {"status_updated","assignment_accepted","resolution_submitted","citizen_feedback_received","complaint_reopened","support_work_required","support_work_closed","assistance_requested","evidence_added","verification_review","officer_decision"}:
-        from .briefs import capture
-        capture(db,cid)
+    milestones={"department_recommended","department_transferred","officer_assigned","assignment_accepted","emergency_escalated",
+                "issue_escalated","status_updated","resolution_submitted","complaint_reopened","assistance_requested",
+                "child_ticket_created","support_work_closed","support_work_required","citizen_feedback_received"}
     rerouted=action=="officer_decision" and (fields.get("previous") or {}).get("department")!=(fields.get("decision") or {}).get("department")
-    if not rerouted and action not in EVENTS|{"evidence_added","citizen_feedback_received"}:return
-    row=row_for(db,cid);d=json.loads(row["current"] or "{}");target=d.get("suggested_department")
+    if not rerouted and action not in EVENTS|milestones|{"evidence_added","verification_review"}:return
+    row=row_for(db,cid)
+    target=json.loads(row["current"] or "{}").get("suggested_department")
     if isinstance(fields.get("decision"),dict):target=fields["decision"].get("department") or target
-    if action=="child_ticket_created":target=fields.get("decision")
-    db.execute("INSERT OR IGNORE INTO notification_outbox(case_id,department,event,dedup,created) VALUES(?,?,?,?,?)",
-               (cid,target,action,key,time.time()))
-    if (rerouted or action in {"department_recommended","officer_assigned","department_transferred","child_ticket_created"}) and target:
+    if action in {"child_ticket_created","support_work_required"} and isinstance(fields.get("decision"),str):target=fields["decision"]
+    email=bool(target and (rerouted or action in milestones))
+    db.execute("INSERT OR IGNORE INTO notification_outbox(case_id,department,event,dedup,created,state) VALUES(?,?,?,?,?,?)",
+               (cid,target,action,key,time.time(),"pending" if email else "in_app_only"))
+    if email:
         from .briefs import capture
         brief=capture(db,cid)
-        if brief:
-            db.execute("INSERT OR IGNORE INTO notice_briefs SELECT id,? FROM notification_outbox WHERE dedup=?",(brief["id"],key))
+        if brief:db.execute("INSERT OR IGNORE INTO notice_briefs SELECT id,? FROM notification_outbox WHERE dedup=?",(brief["id"],key))
 
 def deliver():
     now=time.time()
     with connection(True) as db:
-        item=db.execute("""SELECT * FROM notification_outbox WHERE state IN ('pending','retry','sending')
+        db.execute("UPDATE notification_outbox SET state='delivery_unknown',lease=NULL WHERE state='sending' AND next_at<=?",(now,))
+        item=db.execute("""SELECT * FROM notification_outbox WHERE state IN ('pending','retry')
                   AND next_at<=? ORDER BY id LIMIT 1""",(now,)).fetchone()
         if not item:return False
-        if item["department"]:
+        supporting_desk=None
+        if item["department"] and item["event"]!="department_summary":
             row=row_for(db,item["case_id"])
             primary=json.loads(row["current"] or "{}").get("suggested_department")
             supporting=db.execute("SELECT 1 FROM assistance WHERE incident_id=? AND department=? AND state IN ('requested','acknowledged')",(row["incident_id"],item["department"])).fetchone()
+            if item["department"]!=primary and supporting:supporting_desk=item["department"]
             if item["department"]!=primary and not supporting:
                 db.execute("UPDATE notification_outbox SET state='superseded',lease=NULL WHERE id=?",(item["id"],))
                 audit(db,item["case_id"],"notification_delivery","system",decision="superseded",evidence_refs=["notification:"+str(item["id"])])
@@ -55,35 +59,41 @@ def deliver():
         db.execute("UPDATE notification_outbox SET state='sending',attempts=attempts+1,next_at=?,lease=? WHERE id=?",
                    (now+90,lease,item["id"]))
     state="awaiting_email_configuration"
+    submitted=False
     try:
         with connection() as db:
             brief=db.execute("SELECT b.* FROM incident_briefs b JOIN notice_briefs n ON n.brief_id=b.id WHERE n.notice_id=?",(item["id"],)).fetchone()
-        if brief:
-            from .briefs import render
-            if not brief["pdf"]:
-                content=render(brief)
-                with connection(True) as db:
-                    db.execute("UPDATE incident_briefs SET pdf=? WHERE id=? AND pdf IS NULL",(content,brief["id"]))
+            summary=db.execute("SELECT snapshot FROM summary_notices WHERE notice_id=?",(item["id"],)).fetchone()
         if os.getenv("TRIVENI_SMTP_HOST"):
             approved=json.loads(os.getenv("TRIVENI_APPROVED_DESK_EMAILS") or "{}")
-            recipient=(approved.get(item["department"]) if os.getenv("TRIVENI_GOV_EMAIL_AUTHORIZED")=="1" else None) or os.getenv("TRIVENI_SMTP_SANDBOX_TO")
+            recipient=(approved.get(item["department"]) if os.getenv("TRIVENI_GOV_EMAIL_AUTHORIZED")=="1" and os.getenv("TRIVENI_DEMO_MODE")!="1" else None) or os.getenv("TRIVENI_SMTP_SANDBOX_TO")
             if not recipient:raise ValueError("No approved recipient")
             msg=EmailMessage()
             msg["Subject"]="TRIVENI · department workspace update"
             msg["To"]=recipient
             msg["From"]=os.environ["TRIVENI_SMTP_FROM"]
             msg["Message-ID"]="<"+item["case_id"]+"."+str(item["id"])+"@triveni.invalid>"
-            msg.set_content("Event: "+item["event"]+"\nCase: "+item["case_id"]+"\nWorkspace: "+
-                            os.environ["TRIVENI_PUBLIC_ORIGIN"].rstrip("/")+"/#desk/"+item["case_id"])
+            origin=(os.getenv("TRIVENI_PUBLIC_ORIGIN") or os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
+            if not origin.startswith("https://"):raise ValueError("Configure the public HTTPS origin")
+            msg.set_content("Department performance summary\nWorkspace: "+origin+"/#reports" if summary else
+                            "Event: "+item["event"]+"\nCase: "+item["case_id"]+"\nWorkspace: "+origin+("/#desk" if supporting_desk else "/#desk/"+item["case_id"]))
+            if summary:
+                from .briefs import document
+                content=document("Department Performance Summary",json.loads(summary[0]).items(),item["created"],1,"Department workspace")
+                msg.add_attachment(content,maintype="application",subtype="pdf",filename="TRIVENI-department-summary.pdf")
             if brief:
-                msg.add_attachment(render(brief,minimized=True),maintype="application",subtype="pdf",filename=f"TRIVENI-{item['case_id']}-v{brief['version']}.pdf")
+                from .briefs import render
+                msg.add_attachment(render(brief,minimized=True,supporting_desk=supporting_desk),maintype="application",subtype="pdf",filename=f"TRIVENI-{item['case_id']}-v{brief['version']}.pdf")
             with smtplib.SMTP(os.environ["TRIVENI_SMTP_HOST"],int(os.getenv("TRIVENI_SMTP_PORT","587")),timeout=8) as smtp:
                 smtp.starttls(context=ssl.create_default_context())
                 if os.getenv("TRIVENI_SMTP_USER"):smtp.login(os.environ["TRIVENI_SMTP_USER"],os.environ["TRIVENI_SMTP_PASSWORD"])
+                submitted=True
                 smtp.send_message(msg)
             state="smtp_accepted"
+    except smtplib.SMTPResponseException as error:
+        state="failed" if error.smtp_code>=500 or item["attempts"]>=4 else "retry"
     except (OSError,smtplib.SMTPException,ValueError,KeyError):
-        state="failed" if item["attempts"]>=4 else "retry"
+        state="delivery_unknown" if submitted else "failed" if item["attempts"]>=4 else "retry"
     with connection(True) as db:
         if db.execute("UPDATE notification_outbox SET state=?,next_at=?,lease=NULL WHERE id=? AND lease=?",
                   (state,time.time()+min(3600,30*2**item["attempts"]),item["id"],lease)).rowcount:
@@ -109,7 +119,7 @@ async def delivery_confirmation(body:DeliveryReceipt,request:Request,x_delivery_
         item=db.execute("SELECT * FROM notification_outbox WHERE id=? AND case_id=?",(body.notification_id,body.case_id)).fetchone()
         if not item:raise HTTPException(404,"Notification unavailable.")
         if item["state"]==state:return {"state":state}
-        if item["state"]!="smtp_accepted":raise HTTPException(409,"A matching accepted message is required.")
+        if item["state"] not in {"smtp_accepted","delivery_unknown"}:raise HTTPException(409,"A matching accepted message is required.")
         db.execute("UPDATE notification_outbox SET state=? WHERE id=?",(state,item["id"]))
         audit(db,item["case_id"],"notification_delivery","system",decision=state,evidence_refs=["notification:"+str(item["id"])])
         return {"state":state}
@@ -118,13 +128,27 @@ def reminders():
     from .governance import inbox
     with connection(True) as db:
         db.execute("DELETE FROM intake_previews WHERE expires<=?",(time.time(),))
-        for r in inbox(db,"reviewer"):
+        rows=inbox(db,"reviewer")
+        now=time.time()
+        hours=max(1,int(os.getenv("TRIVENI_REMINDER_HOURS") or "24"))
+        days=int(os.getenv("TRIVENI_DEPARTMENT_SUMMARY_DAYS") or "0")
+        if 1<=days<=366:
+            from .briefs import department_summary, DESKS
+            end=int(now//(days*86400))*days*86400
+            start=end-days*86400
+            cohort=[r for r in rows if start<=r["received"]<end and r["department"] in DESKS]
+            for desk in {r["department"] for r in cohort}:
+                anchor=next(r["cases"][0] for r in cohort if r["department"]==desk)
+                added=db.execute("INSERT OR IGNORE INTO notification_outbox(case_id,department,event,dedup,created) VALUES(?,?,'department_summary',?,?)",
+                                 (anchor,desk,f"department-summary/{desk}/{start}/{end}",now))
+                if added.rowcount:db.execute("INSERT INTO summary_notices VALUES(?,?)",(added.lastrowid,json.dumps(department_summary(db,cohort,desk,start,end),ensure_ascii=False)))
+        for r in rows:
             if r["first_review"] or not r["review_due"] or r["status"] in {"verified","rejected"}:continue
             remaining=r["review_due"]-time.time()
             if remaining>3600:continue
             event="overdue_review" if remaining<=0 else "sla_review_reminder"
             added=db.execute("INSERT OR IGNORE INTO notification_outbox(case_id,department,event,dedup,created) VALUES(?,?,?,?,?)",
-                    (r["cases"][0],r["department"],event,event+"/"+r["incident_id"]+"/"+str(r["review_due"]),time.time()))
+                    (r["cases"][0],r["department"],event,event+"/"+r["incident_id"]+"/"+str(r["review_due"])+"/"+str(int(max(0,-remaining)//(hours*3600))),time.time()))
             if added.rowcount:
                 for cid in r["cases"]:audit(db,cid,event,"system",decision=r["department"])
 

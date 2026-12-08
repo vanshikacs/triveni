@@ -262,7 +262,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                 )}
               </div>
             </div>
-            {!walkthrough&&<details className="my-2"><summary>Record or upload audio for transcription</summary><AudioCapture onText={v=>{setText(v);setChannel('voice');}}/></details>}
+            {!walkthrough&&<details className="my-2" open={mode==='voice'||undefined}><summary>Record or upload audio for transcription</summary><AudioCapture onText={v=>{setText(v);setChannel('voice');}}/></details>}
             <textarea id="complaint" required maxLength={4000} lang={lang} value={text} onChange={(e) => { setText(e.target.value); setChannel('text'); }} rows={6}
               className={cx('field resize-y text-[17px] leading-[1.75] min-h-[168px]', lang === 'hi' && 'hi')} />
             {(voiceSim || channel === 'voice') && (

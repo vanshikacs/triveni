@@ -5,33 +5,103 @@ import hmac
 import json
 import os
 import re
+import secrets
 import time
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 import httpx
 from cryptography.fernet import Fernet
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response, Header
 from .cases import audit, connection, digest
-from .janvaani import conversation, provider_secret, sign, transcribe_bytes
+from .janvaani import YES, conversation, provider_secret, sign, transcribe_bytes
 from .operations import clean_photo, upload, Evidence
 from .model import assess
 from .clarifications import next_question
-from .cases import Intake
+from .cases import Intake, owner, row_for
+from .operations import Form
+from twilio.request_validator import RequestValidator
+from starlette.datastructures import FormData
 
 router=APIRouter(prefix="/api/janvaani/twilio")
 BASE="/api/janvaani/twilio"
 STATES={"accepted":1,"queued":1,"sending":2,"sent":3,"delivered":4,"read":5,"failed":4,"undelivered":4}
-UPDATES={"department_recommended","assignment_accepted","clarification_requested","department_update","status_updated","resolution_submitted","complaint_reopened","overdue_review"}
+UPDATES={"department_recommended","assignment_accepted","clarification_requested","department_update","status_updated","resolution_submitted","complaint_reopened","overdue_review","channel_registered","staff_message","department_transferred","citizen_feedback_received","feedback_requested","officer_assigned"}
 def origin():
     return (os.getenv("PUBLIC_BASE_URL") or os.getenv("TRIVENI_PUBLIC_ORIGIN") or "").rstrip("/")
+def configured_sender():
+    value = (os.getenv("TWILIO_WHATSAPP_FROM") or os.getenv("TWILIO_WHATSAPP_NUMBER") or "").strip()
+    number = value.removeprefix("whatsapp:")
+    return "whatsapp:"+number if re.fullmatch(r"\+[1-9]\d{6,14}",number) else ""
+
 def mode():
     value=os.getenv("TRIVENI_WHATSAPP_MODE","")
-    required=("TWILIO_ACCOUNT_SID","TWILIO_AUTH_TOKEN","TWILIO_WHATSAPP_FROM","TRIVENI_CHANNEL_SECRET")
-    return value if value in {"sandbox","production"} and all(os.getenv(k) for k in required) and len(os.getenv("TRIVENI_CHANNEL_SECRET",""))>=32 and re.fullmatch(r"whatsapp:\+[1-9]\d{6,14}",os.getenv("TWILIO_WHATSAPP_FROM","")) and origin().startswith("https://") else "unconfigured"
+    ready=(configured_sender() and os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN")
+           and len(os.getenv("TRIVENI_CHANNEL_SECRET",""))>=32 and origin().startswith("https://"))
+    return value if ready and value in {"sandbox","production"} else "unconfigured"
+
 def vault():
     return Fernet(base64.urlsafe_b64encode(hmac.digest(provider_secret().encode(),b"twilio-channel-storage","sha256")))
+
 @router.get("/status")
-def configuration():return {"mode":mode()}
+def configuration():
+    status=mode()
+    voice=os.getenv("TRIVENI_VOICE_INBOUND_NUMBER","")
+    voice_ready=(os.getenv("TWILIO_AUTH_TOKEN") and len(os.getenv("TRIVENI_CHANNEL_SECRET",""))>=32
+                 and os.getenv("TRIVENI_TWILIO_WEBHOOK_URL","").startswith("https://") and re.fullmatch(r"\+[1-9]\d{6,14}",voice))
+    return {"mode":status,"open_url":"https://wa.me/"+configured_sender().split("+")[1] if status!="unconfigured" else None,
+            "join_instruction":os.getenv("TRIVENI_WHATSAPP_SANDBOX_JOIN") if status=="sandbox" else None,
+            "telephone":voice if voice_ready else None}
+
+def pairing(db,cid,purpose,handle=None):
+    db.execute("DELETE FROM wa_pairing WHERE expires<=? OR (case_id=? AND purpose=?)",(time.time(),cid,purpose))
+    code=secrets.token_urlsafe(18)
+    db.execute("INSERT INTO wa_pairing VALUES(?,?,?,?,?)",(digest(code),cid,purpose,handle,time.time()+600))
+    return code
+
+@router.post("/cases/{cid}/link")
+def start_link(cid:str,x_case_token:str=Header(default="")):
+    with connection(True) as db:
+        owner(row_for(db,cid),x_case_token)
+        if mode()=="unconfigured":raise HTTPException(503,"WhatsApp is unconfigured.")
+        return {"code":pairing(db,cid,"link")}
+
+@router.get("/cases/{cid}/preferences")
+def preferences(cid:str,x_case_token:str=Header(default="")):
+    with connection() as db:
+        owner(row_for(db,cid),x_case_token)
+        row=db.execute("SELECT enabled,opted_in FROM wa_case_links JOIN wa_subscriptions USING(handle) WHERE case_id=?",(cid,)).fetchone()
+        updates=[dict(job) for job in db.execute("SELECT event,state,created FROM wa_jobs WHERE case_id=? AND event!='reply' ORDER BY id DESC LIMIT 8",(cid,))]
+        return {"linked":bool(row),"enabled":bool(row and row[0] and row[1]),"updates":updates}
+
+class Preference(Form):
+    enabled:bool
+
+@router.post("/cases/{cid}/preferences")
+def change_preference(cid:str,body:Preference,x_case_token:str=Header(default="")):
+    with connection(True) as db:
+        owner(row_for(db,cid),x_case_token)
+        row=db.execute("SELECT handle FROM wa_case_links WHERE case_id=?",(cid,)).fetchone()
+        if not row:raise HTTPException(409,"Verify your WhatsApp number first.")
+        db.execute("UPDATE wa_case_links SET enabled=? WHERE case_id=?",(body.enabled,cid))
+        if body.enabled:db.execute("UPDATE wa_subscriptions SET opted_in=1 WHERE handle=?",(row[0],))
+        return {"linked":True,"enabled":body.enabled}
+
+class WebCode(Form):
+    code:str
+
+@router.post("/claim")
+def claim(body:WebCode):
+    with connection(True) as db:
+        row=db.execute("SELECT * FROM wa_pairing WHERE code_hash=? AND purpose='web' AND expires>?",(digest(body.code),time.time())).fetchone()
+        if not row:raise HTTPException(403,"Invalid or expired receipt code.")
+        case=row_for(db,row["case_id"])
+        token=sign(provider_secret(),"owner/"+row["handle"])
+        owner(case,token)
+        db.execute("DELETE FROM wa_pairing WHERE code_hash=?",(row["code_hash"],))
+        web_token=sign(provider_secret(),"web-receipt/"+case["id"]+"/"+row["handle"])
+        db.execute("INSERT INTO wa_case_sources(case_id,original,web_hash) VALUES(?,?,?) ON CONFLICT(case_id) DO UPDATE SET web_hash=excluded.web_hash",(case["id"],case["text"],digest(web_token)))
+        return {"request_id":case["receipt"],"token":web_token}
+
 async def signed(request):
     if mode()=="unconfigured":raise HTTPException(503,"WhatsApp sender is unconfigured.")
     raw=await request.body()
@@ -40,9 +110,9 @@ async def signed(request):
     except ValueError:raise HTTPException(422,"Invalid provider form.")
     url=origin()+request.url.path
     if request.url.query:url+="?"+request.url.query
-    message=url+"".join(k+v for k in sorted(values) for v in sorted(set(values[k])))
-    signature=base64.b64encode(hmac.digest(os.environ["TWILIO_AUTH_TOKEN"].encode(),message.encode(),"sha1")).decode()
-    if not hmac.compare_digest(signature,request.headers.get("X-Twilio-Signature","")):raise HTTPException(403,"Invalid provider signature.")
+    params=FormData([(k,v) for k,items in values.items() for v in items])
+    if not RequestValidator(os.environ["TWILIO_AUTH_TOKEN"]).validate(url,params,request.headers.get("X-Twilio-Signature","")):
+        raise HTTPException(403,"Invalid provider signature.")
     form={k:v[0] for k,v in values.items()}
     if form.get("AccountSid")!=os.environ["TWILIO_ACCOUNT_SID"]:raise HTTPException(403,"Unknown provider account.")
     return form
@@ -50,7 +120,7 @@ async def signed(request):
 @router.post("/inbound")
 async def inbound(request:Request):
     form=await signed(request);sender=form.get("From","");sid=form.get("MessageSid","")
-    if form.get("To")!=os.environ["TWILIO_WHATSAPP_FROM"] or not re.fullmatch(r"whatsapp:\+[1-9]\d{6,14}",sender) or not re.fullmatch(r"(SM|MM)[0-9a-fA-F]{32}",sid):
+    if form.get("To")!=configured_sender() or not re.fullmatch(r"whatsapp:\+[1-9]\d{6,14}",sender) or not re.fullmatch(r"(SM|MM)[0-9a-fA-F]{32}",sid):
         raise HTTPException(422,"Sender or message identity unavailable.")
     handle=sign(provider_secret(),"whatsapp/twilio/"+sender);now=time.time()
     fields={k:form[k] for k in ("Body","Latitude","Longitude","MediaUrl0","MediaContentType0") if k in form}
@@ -59,15 +129,26 @@ async def inbound(request:Request):
         if job.rowcount:
             db.execute("INSERT INTO wa_subscriptions(handle,address_cipher,last_inbound) VALUES(?,?,?) ON CONFLICT(handle) DO UPDATE SET last_inbound=excluded.last_inbound",
                        (handle,vault().encrypt(sender.encode()),now))
-            if form.get("Body","").strip().casefold() in {"stop","updates off","बंद"}:db.execute("UPDATE wa_subscriptions SET opted_in=0 WHERE handle=?",(handle,))
+            if form.get("Body","").strip().casefold() in {"stop","updates off","बंद"}:
+                db.execute("UPDATE wa_subscriptions SET opted_in=0 WHERE handle=?",(handle,))
+                db.execute("UPDATE wa_case_links SET enabled=0 WHERE handle=?",(handle,))
     return Response("<Response/>",media_type="application/xml")
 
 def queue_update(db,cid,event,key):
     if event not in UPDATES:return
-    db.execute("""INSERT OR IGNORE INTO wa_jobs(handle,case_id,event,dedup,created)
-        SELECT s.handle,?,?,?,? FROM channel_sessions s JOIN wa_subscriptions w ON s.handle=w.handle
+    if event=="resolution_submitted":queue_update(db,cid,"feedback_requested",key+"/feedback")
+    recipients=db.execute("""SELECT l.handle FROM wa_case_links l JOIN wa_subscriptions w USING(handle)
+        WHERE l.case_id=? AND l.enabled=1 AND w.opted_in=1
+        UNION SELECT s.handle FROM channel_sessions s JOIN wa_subscriptions w USING(handle)
         WHERE w.opted_in=1 AND (s.case_id=? OR EXISTS(SELECT 1 FROM channel_events e WHERE e.handle=s.handle
-        AND json_extract(e.reply,'$.case_id')=? AND json_extract(e.reply,'$.state')='registered'))""",(cid,event,key,time.time(),cid,cid))
+        AND json_extract(e.reply,'$.case_id')=? AND json_extract(e.reply,'$.state')='registered'))
+        AND NOT EXISTS(SELECT 1 FROM wa_case_links l WHERE l.case_id=? )""",(cid,cid,cid,cid)).fetchall()
+    original=db.execute("SELECT handle FROM wa_jobs WHERE dedup=?",(key,)).fetchone()
+    first=original[0] if original else None
+    for (handle,) in recipients:
+        if first is None:first=handle
+        dedup=key if handle==first else key+"/"+handle
+        db.execute("INSERT OR IGNORE INTO wa_jobs(handle,case_id,event,dedup,created) VALUES(?,?,?,?,?)",(handle,cid,event,dedup,time.time()))
 
 async def media(client,url):
     account=os.environ["TWILIO_ACCOUNT_SID"];parsed=urlsplit(url)
@@ -87,6 +168,11 @@ async def media(client,url):
             async for chunk in response.aiter_bytes():
                 data.extend(chunk)
                 if len(data)>2*1024*1024:raise ValueError("Media too large")
+            if mime.startswith("audio/"):
+                valid={"audio/wav":data[:4]==b"RIFF" and data[8:12]==b"WAVE","audio/mp4":data[4:8]==b"ftyp",
+                       "audio/ogg":data[:4]==b"OggS","audio/webm":data[:4]==bytes.fromhex("1a45dfa3"),
+                       "audio/mpeg":data[:3]==b"ID3" or len(data)>=2 and data[0]==255 and data[1]&224==224}
+                if not valid[mime]:raise ValueError("Invalid recording")
             return bytes(data),mime
     raise ValueError("Unavailable media")
 
@@ -97,16 +183,39 @@ async def turn(client,job,address):
         db.execute("INSERT OR IGNORE INTO channel_sessions(handle,channel,state,updated) VALUES(?,'whatsapp','new',?)",(h,time.time()))
         db.execute("INSERT OR IGNORE INTO channel_context(handle) VALUES(?)",(h,))
         session=db.execute("SELECT * FROM channel_sessions WHERE handle=?",(h,)).fetchone()
+        if body.casefold() in {"new","नई शिकायत"} or (session["state"]=="confirm" and time.time()-session["updated"]>86400):
+            db.execute("DELETE FROM wa_questions WHERE handle=?",(h,))
+        db.execute("INSERT OR IGNORE INTO wa_questions(handle) VALUES(?)",(h,))
+        context=db.execute("SELECT * FROM wa_questions WHERE handle=?",(h,)).fetchone()
+        if context["reply_sid"]==sid:return context["reply"],session["case_id"]
+        def control_reply(text,cid):
+            db.execute("INSERT OR IGNORE INTO wa_jobs(handle,case_id,event,dedup,created,reply_cipher) VALUES(?,?,'reply',?,?,?)",
+                       (h,cid or "",sid,time.time(),vault().encrypt(text.encode())))
+            db.execute("UPDATE wa_inbound SET state='done',payload='' WHERE sid=?",(sid,))
+            return text,cid
+        if body.upper().startswith("LINK "):
+            code=digest(body[5:].strip())
+            link=db.execute("SELECT case_id FROM wa_pairing WHERE code_hash=? AND purpose='link' AND expires>?",(code,time.time())).fetchone()
+            if not link:return "Invalid or expired verification code.",None
+            db.execute("INSERT INTO wa_case_links VALUES(?,?,0) ON CONFLICT(case_id) DO UPDATE SET handle=excluded.handle,enabled=0",(link[0],h))
+            db.execute("DELETE FROM wa_pairing WHERE code_hash=?",(code,))
+            return control_reply("Number verified. Enable updates for this receipt on the website.",link[0])
+        if body.upper()=="WEB" and session["case_id"]:
+            case=row_for(db,session["case_id"])
+            if case["owner_hash"]==digest(sign(key,"owner/"+h)):
+                return control_reply("Private website receipt code (10 minutes): "+pairing(db,case["id"],"web",h),case["id"])
         query=re.fullmatch(r"(?:status|स्थिति)\s+(TC-[0-9a-f]{32})",body,re.I)
         if query:
             from .operations import work
             cid="TC-"+query[1][3:].lower()
-            row=db.execute("SELECT incident_id FROM triage_cases WHERE id=? AND owner_hash=?",(cid,digest(sign(key,"owner/"+h)))).fetchone()
+            row=db.execute("SELECT incident_id FROM triage_cases WHERE id=? AND (owner_hash=? OR EXISTS(SELECT 1 FROM wa_case_links WHERE case_id=? AND handle=?))",(cid,digest(sign(key,"owner/"+h)),cid,h)).fetchone()
             if not row:return "This case is unavailable to this WhatsApp sender.",None
             return cid+" · "+work(db,row["incident_id"])["status"].replace("_"," "),cid
         if body.casefold() in {"updates on","start updates","stop","updates off","बंद"}:
             enabled=body.casefold() in {"updates on","start updates"}
             db.execute("UPDATE wa_subscriptions SET opted_in=? WHERE handle=?",(enabled,h))
+            if enabled and session["case_id"]:
+                db.execute("UPDATE wa_case_links SET enabled=1 WHERE handle=? AND case_id=?",(h,session["case_id"]))
             return ("WhatsApp updates enabled. Send STOP to turn them off." if enabled else "WhatsApp updates stopped."),session["case_id"]
         if "Latitude" in data and "Longitude" in data:
             lat,lon=float(data["Latitude"]),float(data["Longitude"])
@@ -125,8 +234,17 @@ async def turn(client,job,address):
             with connection(True) as db:db.execute("UPDATE channel_context SET pending_photo=?,caption=?,media_id=? WHERE handle=?",(photo,(body or "Citizen photo")[:500],sid,h))
             if not body:return "Photo saved. Describe the issue and the nearest landmark.",None
     if not body:return "Describe the issue in your language. For immediate danger call 112.",None
-    if session["state"]=="confirm" and body.casefold().startswith("detail "):
-        body=(session["draft"]+"\n"+body[7:].strip())[:4000]
+    command=body.casefold()
+    if session["state"]=="confirm" and time.time()-session["updated"]<=86400 and command not in YES|{"new","नई शिकायत","status","स्थिति","2"}:
+        answer=body[7:].strip() if command.startswith("detail ") else body
+        answers=json.loads(context["answers"])
+        if context["question"] and context["answer_sid"]!=sid and len(answers)<3:
+            answers.append({"key":context["question"],"value":answer[:240]})
+        with connection(True) as db:
+            if context["question"]=="landmark":
+                db.execute("UPDATE channel_context SET location=? WHERE handle=?",(answer[:300],h))
+            db.execute("UPDATE wa_questions SET answers=?,answer_sid=? WHERE handle=?",(json.dumps(answers,ensure_ascii=False),sid,h))
+        body=session["draft"] if context["answer_sid"]==sid and session["draft"].endswith(answer) else (session["draft"]+"\n"+answer)[:4000]
     result=await conversation("whatsapp",who,key,body,sid)
     reply=result["reply"]
     if result["state"]=="confirm":
@@ -135,12 +253,25 @@ async def turn(client,job,address):
             loc=db.execute("SELECT location FROM channel_context WHERE handle=?",(h,)).fetchone()
         label=loc[0] if loc and loc[0] else ""
         decision=(await assess(draft,None,label)).decision
-        question=next_question(Intake(request_id=uuid4(),text=draft,location=label),decision.model_dump())
+        with connection() as db:
+            answers=json.loads(db.execute("SELECT answers FROM wa_questions WHERE handle=?",(h,)).fetchone()[0])
+        question=next_question(Intake(request_id=uuid4(),text=draft,location=label,answers=answers),decision.model_dump())
         hi=decision.language in {"hi","awa","bho"}
         reply=("तत्काल खतरे में 112 पर कॉल करें। " if hi else "For immediate danger call 112. ")+decision.summary[:500]
         if question:reply+=" "+question["text"]
-        reply+=(" जवाब जोड़ने के लिए DETAIL लिखकर जवाब भेजें, या दर्ज करने के लिए हाँ लिखें।" if hi else " Reply DETAIL followed by your answer, or YES to register.")
-        with connection(True) as db:db.execute("UPDATE wa_subscriptions SET language=? WHERE handle=?",("hi" if hi else "en",h))
+        reply+=(" अपना जवाब भेजें, या दर्ज करने के लिए हाँ लिखें।" if hi else " Reply with your answer (DETAIL is optional), or YES to register.")
+        with connection(True) as db:
+            db.execute("UPDATE wa_subscriptions SET language=? WHERE handle=?",("hi" if hi else "en",h))
+            db.execute("UPDATE wa_questions SET question=?,original=CASE WHEN original='' THEN ? ELSE original END,reply_sid=?,reply=? WHERE handle=?",(question["key"] if question else None,draft,sid,reply,h))
+    elif result.get("case_id"):
+        with connection() as db:
+            language=db.execute("SELECT language FROM wa_subscriptions WHERE handle=?",(h,)).fetchone()[0]
+            if language=="hi" and body.casefold() in {"status","स्थिति","2"}:
+                from .operations import work
+                stage=work(db,row_for(db,result["case_id"])["incident_id"])["status"]
+                reply="शिकायत "+result["case_id"]+" · दर्ज स्थिति: "+stage.replace("_"," ")+"."
+            elif language=="hi" and body.casefold() in YES:
+                reply="आपकी शिकायत दर्ज है। संदर्भ "+result["case_id"]+"। स्थिति के लिए स्थिति लिखें। तत्काल खतरे में 112 पर कॉल करें।"
     return reply,result.get("case_id")
 
 async def process_one(client):
@@ -166,12 +297,12 @@ async def send_one(client):
     with connection(True) as db:
         # A transport timeout after provider receipt has unknown delivery. Reconcile using its signed callback.
         db.execute("UPDATE wa_jobs SET state='unknown' WHERE state='sending' AND next_at<=?",(now,))
-        row=db.execute("SELECT j.*,s.address_cipher,s.opted_in,s.last_inbound,s.language FROM wa_jobs j JOIN wa_subscriptions s USING(handle) WHERE state='queued' AND next_at<=? ORDER BY j.id LIMIT 1",(now,)).fetchone()
+        row=db.execute("SELECT j.*,s.address_cipher,(s.opted_in AND NOT EXISTS(SELECT 1 FROM wa_case_links l WHERE l.case_id=j.case_id AND (l.handle!=j.handle OR l.enabled=0))) AS opted_in,s.last_inbound,s.language FROM wa_jobs j JOIN wa_subscriptions s USING(handle) WHERE state='queued' AND next_at<=? ORDER BY j.id LIMIT 1",(now,)).fetchone()
         if not row:return False
         lease=uuid4().hex
         db.execute("UPDATE wa_jobs SET state='sending',lease=?,attempts=attempts+1,next_at=? WHERE id=?",(lease,now+90,row["id"]))
     event=row["event"];cid=row["case_id"];sid=None
-    form={"From":os.environ["TWILIO_WHATSAPP_FROM"],"To":vault().decrypt(row["address_cipher"]).decode(),
+    form={"From":configured_sender(),"To":vault().decrypt(row["address_cipher"]).decode(),
           "StatusCallback":origin()+BASE+"/delivery?job="+str(row["id"])+"&ref="+lease}
     if event!="reply" and not row["opted_in"]:state="opted_out"
     elif now-row["last_inbound"]<86400:

@@ -413,6 +413,72 @@ class FinalWorkflow(unittest.TestCase):
             self.assertEqual(signed(path,incoming(17,"STOP")).status_code,200);asyncio.run(drain())
             with connection() as db:self.assertEqual(db.execute("SELECT opted_in FROM wa_subscriptions").fetchone()[0],0)
 
+    def test_whatsapp_receipt_pairing_and_preference(self):
+        from server import twilio_wa as wa
+        from server.cases import connection
+        acct="AC"+"c"*32
+        sender="whatsapp:+12025550103"
+        with patch.object(wa,"drain",new_callable=AsyncMock),patch.dict(os.environ,TWILIO_ACCOUNT_SID=acct,TWILIO_AUTH_TOKEN="fixture",TWILIO_WHATSAPP_FROM="",TWILIO_WHATSAPP_NUMBER="+12025550104",TRIVENI_CHANNEL_SECRET="s"*40,TRIVENI_WHATSAPP_MODE="sandbox",PUBLIC_BASE_URL="https://exercise.example"):
+            import asyncio
+            from twilio.request_validator import RequestValidator
+            def turn(seq,body):
+                sid="SM"+format(seq,"032x")
+                fields=dict(From=sender,To=wa.configured_sender(),AccountSid=acct,Body=body,MessageSid=sid)
+                sig=RequestValidator("fixture").compute_signature("https://exercise.example"+wa.BASE+"/inbound",fields)
+                self.assertEqual(self.client.post(wa.BASE+"/inbound",data=fields,headers={"X-Twilio-Signature":sig}).status_code,200)
+                asyncio.run(wa.process_one(None))
+                with connection() as db:
+                    job=db.execute("SELECT reply_cipher FROM wa_jobs WHERE dedup=?",(sid,)).fetchone()
+                    return wa.vault().decrypt(job[0]).decode()
+            cid=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="Water leaking near a school.",location_id=self.place))["id"]
+            route="/janvaani/twilio/cases/"+cid
+            self.call("POST",route+"/link",{}, {},404)
+            code=self.call("POST",route+"/link",self.owner,{})["code"]
+            self.assertIn("verified",turn(1,"LINK "+code))
+            self.assertIn("expired",turn(2,"LINK "+code))
+            self.assertFalse(self.call("GET",route+"/preferences",self.owner)["enabled"])
+            self.call("POST",route+"/preferences",self.owner,dict(enabled=True))
+            self.assertIn(cid,turn(3,"STATUS "+cid))
+            turn(4,"STOP")
+            self.assertFalse(self.call("GET",route+"/preferences",self.owner)["enabled"])
+            turn(5,"The water pipe has leaked for three days")
+            turn(6,"At the main pipe by the fictional blue gate")
+            reply=turn(7,"yes")
+            web=turn(8,"WEB").split()[-1]
+            ticket=self.call("POST","/janvaani/twilio/claim",{},dict(code=web))
+            mobile_id="TC-"+ticket["request_id"].replace("-","")
+            self.assertIn(mobile_id,reply)
+            self.call("GET","/cases/"+mobile_id,{"X-Case-Token":ticket["token"]})
+            self.call("GET","/cases/"+cid,{"X-Case-Token":ticket["token"]},status=404)
+            self.call("POST","/janvaani/twilio/claim",{},dict(code=web),403)
+            with connection() as db:
+                self.assertTrue(db.execute("SELECT answers FROM intake_answers WHERE case_id=?",(mobile_id,)).fetchone())
+                self.assertEqual(db.execute("SELECT original FROM wa_case_sources WHERE case_id=?",(mobile_id,)).fetchone()[0],"The water pipe has leaked for three days")
+
+    def test_summary_access_schedule_and_email_retry(self):
+        from server.cases import connection
+        from server.notifications import reminders
+        cid=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="Water leaking at the library gate.",location_id=self.place))["id"]
+        path="/api/officer/cases/department-summary?department=TRV-water-urban&days=7"
+        self.assertEqual(self.client.get(path,headers=self.auth["medical"]).status_code,403)
+        self.assertTrue(self.client.get(path,headers=self.auth["water"]).content.startswith(b"%PDF"))
+        with patch.dict(os.environ,TRIVENI_DEPARTMENT_SUMMARY_DAYS="1",TRIVENI_REMINDER_HOURS="3"):
+            with connection(True) as db:db.execute("UPDATE triage_cases SET received=? WHERE id=?",(int(time.time()//86400)*86400-100,cid))
+            reminders();reminders()
+            with connection() as db:
+                records=db.execute("SELECT n.id,s.snapshot FROM summary_notices s JOIN notification_outbox n ON n.id=s.notice_id").fetchall()
+                self.assertEqual(len(records),1)
+                nid,snapshot=records[0]
+                self.assertEqual(json.loads(snapshot)["Assigned incidents"],1)
+                self.assertNotIn(cid,snapshot)
+            while deliver():pass
+            self.call("POST",f"/officer/notifications/{nid}/retry",self.admin,{})
+            with patch.dict(os.environ,TRIVENI_SMTP_HOST="smtp.example",TRIVENI_SMTP_FROM="test@sender.example",TRIVENI_SMTP_SANDBOX_TO="desk@test.example",TRIVENI_PUBLIC_ORIGIN="https://portal.example"),patch("server.notifications.smtplib.SMTP") as smtp:
+                while deliver():pass
+                msg=smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
+                self.assertEqual(next(msg.iter_attachments()).get_filename(),"TRIVENI-department-summary.pdf")
+            with connection() as db:self.assertEqual(db.execute("SELECT state FROM notification_outbox WHERE id=?",(nid,)).fetchone()[0],"smtp_accepted")
+
     def test_manual_split_preserves_original_and_rejects_duplicate(self):
         text="The pole lamp flickers nearby. The tap yields brown water."
         case=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text=text,location_id=self.place))

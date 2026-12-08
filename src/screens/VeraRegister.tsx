@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowDownUp, Building2, Clock3, Download, Filter, MapPin, Search, ShieldCheck } from 'lucide-react';
 import directory from '../../data/department_directory.json';
-import { request } from '../lib/live';
+import { api, request } from '../lib/live';
 import { saveFile, useTask } from '../lib/workflow';
 import { band, category, compare, departmentName, exportCsv, titleCase, type Incident } from '../lib/vera';
 import { Card, Risk, type LinkTo } from './VeraPanels';
@@ -93,6 +93,17 @@ export function Register({
     [start, setStart] = useState(''),
     [end, setEnd] = useState('');
   const task = useTask();
+  const [summaryDesk,chooseDesk]=useState(''),[summaryDays,chooseDays]=useState('30');
+  const availableDesks=[...new Set(rows.map(r=>r.department).filter((d):d is string=>!!d))].sort();
+  const effectiveDesk=summaryDesk||availableDesks[0]||'';
+  async function downloadSummary(){
+    const params=new URLSearchParams({department:effectiveDesk,days:summaryDays});
+    const response=await fetch(api+'/officer/cases/department-summary?'+params,{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    if(!response.ok||!response.headers.get('Content-Type')?.includes('application/pdf'))throw Error('The department summary could not be downloaded.');
+    const url=URL.createObjectURL(await response.blob());
+    const a=document.createElement('a');a.href=url;a.download=effectiveDesk+'-'+summaryDays+'days.pdf';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
   const cats = [...new Set(rows.map(category))].sort(),
     states = [...new Set(rows.map((r) => r.status))].sort();
   const filtered = rows
@@ -152,6 +163,12 @@ export function Register({
   );
   return (
     <>
+      {report&&token&&availableDesks.length>0&&<section className="v-panel v-tools" aria-label="Department performance summary">
+        <strong>Department performance summary</strong>
+        <select aria-label="Summary department" value={effectiveDesk} onChange={e=>chooseDesk(e.target.value)}>{availableDesks.map(d=><option key={d} value={d}>{departmentName(d)}</option>)}</select>
+        <select aria-label="Summary period" value={summaryDays} onChange={e=>chooseDays(e.target.value)}>{['7','30','90','365'].map(days=><option key={days} value={days}>Last {days} days</option>)}</select>
+        <button disabled={task.busy} onClick={()=>void task.run(downloadSummary)}><Download size={15}/>Download summary PDF</button>
+      </section>}
       <section className="v-panel v-filters">
         <div className="v-tools">
           <label className="v-search">
