@@ -67,8 +67,8 @@ def event(db,cid,actor,kind,note,translated=None,target=None):
         VALUES(?,?,?,?,?,?,?,?)""",(cid,time.time(),actor,kind,note,language(norm(note)),translated,target)).lastrowid
 
 
-def work(db,iid):
-    row = db.execute("SELECT * FROM incident_work WHERE incident_id=?",(iid,)).fetchone()
+def work(db,iid,by_id=None):
+    row = by_id.get(iid) if by_id is not None else db.execute("SELECT * FROM incident_work WHERE incident_id=?",(iid,)).fetchone()
     return dict(row) if row else dict(incident_id=iid,status="new",assignee=None,first_review=None,cycle=0,revision=0)
 
 
@@ -138,6 +138,9 @@ def timeline(cid:str,authorization:str=Header(default=""),x_case_token:str=Heade
         if any(c["status"]!="withdrawn" for c in data["children"]):
             complete=all(c["status"] in {"verified","withdrawn"} for c in children(db,cid,"citizen"))
             data["case_status"]="verified" if complete else "child_tickets_in_progress"
+        from .cases import read_answers
+        data["required_work"]=[dict(r) for r in db.execute("SELECT a.department,r.due,r.state FROM required_assistance r JOIN assistance a ON a.id=r.request_id WHERE a.incident_id=?",(row["incident_id"],))]
+        data["intake_answers"]=[a.model_dump() for a in read_answers(db,cid)]
         return data
 
 
@@ -326,6 +329,8 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
                 raise HTTPException(409,"Assign a responsible officer before recording work.")
             status="in_progress"
             if action=="resolve":
+                if db.execute("SELECT 1 FROM required_assistance r JOIN assistance a ON a.id=r.request_id WHERE a.incident_id=? AND r.state='open'",(iid,)).fetchone():
+                    raise HTTPException(409,"Complete required supporting work or record a supervisor exception before resolution.")
                 attached=db.execute("""UPDATE case_evidence SET incident_id=?,cycle=? WHERE id=? AND case_id=?
                              AND actor!='citizen' AND incident_id IS NULL AND (jpeg IS NOT NULL OR (length(trim(caption))>=16 AND instr(trim(caption),' ')>0))""",(iid,cycle+1,body.evidence_id,cid)).rowcount
                 if not attached:

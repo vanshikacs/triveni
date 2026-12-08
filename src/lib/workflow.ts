@@ -4,7 +4,7 @@ import { request, type LiveCase } from './live';
 export type Work = {incident_id:string; status:string; assignee:string|null; revision:number; cycle:number; first_review:number|null};
 type Evidence = {id:string; actor:string; caption:string; photo:number; cycle:number|null};
 export type Verification={id:number;state:string;reason:string;actor:string;at:number};
-export type Detail = {case:LiveCase; case_status:string; original_text:string; location:string; work:Work; evidence:Evidence[];
+export type Detail = {required_work?:{department:string;due:number|null;state:string}[];intake_answers?:{key:string;value:string}[];case:LiveCase; case_status:string; original_text:string; location:string; work:Work; evidence:Evidence[];
   credits?:{kind:string;points:number;at:number}[];
   credibility?:{verification:string;reported_people:number|null;coverage:Record<string,boolean>;independent_receipts:number;similar_candidates:number;safety_reasons:string[];observations:{injury_observations:string[]}};
   children?:{id:string;category:string;department:string|null;status:string;priority:string}[];verification?:Verification[];
@@ -12,7 +12,7 @@ export type Detail = {case:LiveCase; case_status:string; original_text:string; l
   feedback:{incident_id:string;cycle:number; outcome:string; rating:number; note:string}[];
   recognition:{points:number; public:number}|null};
 export const human = (s:string)=>s.replaceAll('_',' ');
-export const dateTime = (n:number)=>new Date(n*1000).toLocaleString();
+export const dateTime = (n:number)=>new Date(n*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
 export const errorText = (e:unknown)=>e instanceof Error ? e.message : 'Service unavailable. Please retry.';
 
 export function useTask() {

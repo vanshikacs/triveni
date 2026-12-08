@@ -1,3 +1,6 @@
+import {departmentName} from '../lib/vera';
+import IncidentBrief from '../components/IncidentBrief';
+import StatusAudio from '../components/StatusAudio';
 import { useEffect, useRef, useState } from 'react';
 import {lazy,Suspense} from 'react';
 import {useCaseDirectory} from '../lib/caseDirectory';
@@ -38,6 +41,9 @@ export function RecordView({detail,headers}:{detail:Detail;headers:Record<string
   const d=detail.case.current;
   const coords=detail.location.match(/GPS\s+(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
   return <div className="space-y-4 min-w-0">
+    {headers.Authorization&&<IncidentBrief cid={detail.case.id} token={headers.Authorization} revision={detail.work.revision}/>}
+    {!!detail.required_work?.length&&<section><h3>Required department work</h3>{detail.required_work.map(w=><p key={w.department}>{departmentName(w.department)} · {human(w.state)} · first review {w.due?dateTime(w.due):'pending'}</p>)}</section>}
+    {detail.intake_answers?.length?<details><summary>Citizen clarification answers</summary>{detail.intake_answers.map(a=><p key={a.key}>{human(a.key)} · {a.value}</p>)}</details>:null}<StatusAudio cid={detail.case.id} headers={headers} brief={!!headers.Authorization}/>
     <p>Individual case status · <strong className={detail.case_status==='verified'?'status-pill verified':'status-pill'}>{human(detail.case_status)}</strong></p>
     <div className="source-block"><h3 className="source-label">Citizen-reported</h3><blockquote className="border-l-2 border-indigo pl-3 whitespace-pre-wrap">{detail.original_text}</blockquote>
       <p>{detail.location || detail.case.location_id || 'Location pending verification'}</p>
@@ -81,7 +87,7 @@ function CitizenCase({ticket}:{ticket:Ticket}){
     {detail&&<><p>Incident status · <strong>{human(detail.children?.length?detail.case_status:detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
       {detail.case.current?.urgency==='P1'&&<p>Only share information you already have from a safe place. You can confirm the outcome remotely.</p>}
       <VerificationForm cid={detail.case.id} headers={headers} history={detail.verification||[]} citizen done={load}/>
-      {detail.children?.length? <section><h3>Department tickets · {human(detail.case_status)}</h3>{detail.children.map(child=><details key={child.id}><summary>{child.category} · {child.department||'Department review'} · {human(child.status)}</summary><CitizenCase ticket={{request_id:child.id.slice(3),token:ticket.token}}/></details>)}</section>:null}
+      {detail.children?.length? <section className="child-ticket-list"><h3>Department tickets · {human(detail.case_status)}</h3>{detail.children.map(child=><details key={child.id}><summary>{child.category} · {child.department||'Department review'} · {human(child.status)}</summary><CitizenCase ticket={{request_id:child.id.slice(3),token:ticket.token}}/></details>)}</section>:null}
       <RecordView detail={detail} headers={headers}/>
       <details><summary>Add evidence or photo</summary><EvidenceForm path={path} headers={headers} done={load}/></details>
       {['awaiting_feedback','verified','reopened'].includes(detail.work.status)&&latest?.outcome!=='disputed'&&<form className="panel p-3 space-y-2" onSubmit={e=>{e.preventDefault();void task.run(async()=>{
@@ -100,10 +106,11 @@ export default function CaseHistory({chosen}:{chosen?:string}){
  const {locale}=useInterface(),task=useTask(),[items,setItems]=useState(receipts);
  const [selected,setSelected]=useState(()=>chosen?(receipts().find(t=>pathFor(t).slice(7)===chosen)?.request_id||chosen.slice(3)):receipts()[0]?.request_id||'');
  const direct=items.find(t=>t.request_id===selected);
- const directory=useCaseDirectory(undefined,!!chosen&&!direct),child=directory.rows.find(r=>r.id===chosen);
+ const directory=useCaseDirectory(undefined,!chosen||!direct),child=directory.rows.find(r=>r.id===chosen);
  const ticket=direct||(child&&selected===chosen?.slice(3)?{request_id:selected,token:child.headers['X-Case-Token']}:undefined);
  return <section className="citizen-page ops space-y-4"><h1>{words(locale,'My Complaints','मेरी शिकायतें')}</h1>
     <p>Receipts stay in this browser tab. Save a private receipt to reopen your case on another device. Anyone with that file can access the case.</p>
+    {!!items.length&&!chosen&&<div className="receipt-cards">{items.map(t=>{const id=pathFor(t).slice(7),r=directory.rows.find(x=>x.id===id);return <article key={t.request_id}><h2>{human(r?.title||'Complaint receipt')}</h2><a href={'#history/'+id}>{id}</a>{r&&<><p>{departmentName(r.department)} · {human(r.status)}</p>{r.received&&<small>{dateTime(r.received)} · {Math.max(0,Math.floor((Date.now()/1000-r.received)/3600))} hours elapsed</small>}<p>{r.update}</p><p>Next · {r.workStatus==='awaiting_feedback'?'Review the repair evidence':r.workStatus==='verified'?'Reopen if the issue returns':'Check department updates'}</p></>}<StatusAudio cid={id} headers={headersFor(t)}/></article>})}</div>}
     <div className="flex flex-wrap items-end gap-3">{!!items.length&&<label>Saved complaint<select className="field" value={selected} onChange={e=>{setSelected(e.target.value);location.hash="#history/TC-"+e.target.value.replaceAll("-","");}}>{child&&!items.some(t=>t.request_id===selected)&&<option value={selected}>{child.id}</option>}{items.map(t=><option key={t.request_id} value={t.request_id}>{pathFor(t).slice(7)}</option>)}</select></label>}
       {ticket&&<Button onClick={()=>saveFile('triveni-private-receipt.json',ticket)}>Save private receipt</Button>}
       <label>Open private receipt<input type="file" accept=".json" className="field" onChange={e=>{const file=e.target.files?.[0];if(file)void task.run(async()=>{

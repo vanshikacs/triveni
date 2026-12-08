@@ -93,6 +93,10 @@ def initialize():
         db.executescript((Path(__file__).parent/"migrations/007_workflow.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/008_experience.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/009_preview.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=10").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/010_recognition.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=11").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/011_integration.sql").read_text(encoding="utf8"))
 
 
 def dump(value):
@@ -286,6 +290,8 @@ def present(row, *, internal=False):
     return data
 
 
+from .clarifications import Answer, combined as clarified_text, next_question
+
 class Intake(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
@@ -293,10 +299,12 @@ class Intake(BaseModel):
     emergency: bool = False
     location_id: str | None = Field(default=None, max_length=90)
     location: str = Field(default="", max_length=300)
+    answers: list[Answer] = Field(default_factory=list,max_length=3)
+    preferred_language: Literal["en","hi","hinglish","awa","bho"] | None = None
 
 
 def preview_input(body):
-    return dump([body.text,resolve(body.location_id,body.location),body.location,body.emergency])
+    return dump([clarified_text(body.text,body.answers),resolve(body.location_id,body.location),body.location,body.emergency])
 
 
 @router.post("/intake-preview")
@@ -319,9 +327,9 @@ async def preview(body:Intake,x_case_token:str=Header(min_length=32,max_length=1
                    (rid,digest(x_case_token),payload,now+86400,now+60))
     loc=resolve(body.location_id,body.location)
     try:
-        run=await assess(body.text,loc,body.location)
+        run=await assess(clarified_text(body.text,body.answers),loc,body.location)
     except Exception:
-        run=Run(deterministic(body.text,loc,body.location),None,"analysis_interrupted",0,None,0)
+        run=Run(deterministic(clarified_text(body.text,body.answers),loc,body.location),None,"analysis_interrupted",0,None,0)
     result=asdict(run);result["decision"]=run.decision.model_dump()
     with connection(True) as db:
         db.execute("UPDATE intake_previews SET result=? WHERE id=? AND lease_until=?",(dump(result),rid,now+60))
@@ -332,7 +340,15 @@ def preview_view(result,body):
     decision=dict(result["decision"])
     if body.emergency and decision["urgency"]!="P1":
         decision.update(urgency="P1",emergency_indicators=["other_immediate_danger"])
-    return {"decision":decision,"normalized":norm(body.text),"fallback":result["fallback"],"model":result["model"],
+    from .tickets import separate_faults
+    issues=separate_faults(body.text,resolve(body.location_id,body.location),body.location,bool(decision.get("emergency_indicators")))
+    from .observations import duration
+    loc=resolve(body.location_id,body.location)
+    related=False
+    if loc and decision["category"] in {"water","streetlight","road","power","municipal","sanitation"} and not decision.get("emergency_indicators"):
+        draft=dict(id="preview",incident_id="preview",text=body.text,location_id=loc,location_label=body.location,received=time.time())
+        with connection() as db:related=bool(link_candidates(db,draft,decision["category"]))
+    return {"reported_duration":duration(clarified_text(body.text,body.answers)),"possible_related":related,"question":next_question(body,decision),"proposed_tickets":list(issues),"decision":decision,"normalized":norm(body.text),"fallback":result["fallback"],"model":result["model"],
             "reported_people":affected_count(body.text),"rule_version":VERSION}
 
 
@@ -349,6 +365,10 @@ class Correction(BaseModel):
     link_action: Literal["review","reject","separate"] = "review"
 
 
+def read_answers(db,cid):
+    row=db.execute("SELECT answers FROM intake_answers WHERE case_id=?",(cid,)).fetchone()
+    return [Answer.model_validate(a) for a in json.loads(row[0])] if row else []
+
 def receive(body: Intake, x_case_token: str):
     if body.location_id is not None and body.location_id not in locations():
         raise HTTPException(422, "Unknown LGD location.")
@@ -363,6 +383,7 @@ def receive(body: Intake, x_case_token: str):
             if (existing["text"], initial_loc, existing["location_label"],json.loads(intake_event["payload"]).get("emergency",False)) != (body.text, loc, body.location,body.emergency):
                 raise HTTPException(409, "This submission key already belongs to another report.")
             cid = existing["id"]
+            if read_answers(db,cid)!=body.answers:raise HTTPException(409,"This receipt already contains different clarification answers.")
         else:
             cid = "TC-"+body.request_id.hex
             incident = "TI-"+cid[3:]
@@ -370,6 +391,8 @@ def receive(body: Intake, x_case_token: str):
             db.execute("""INSERT INTO triage_cases(id,receipt,owner_hash,text,location_id,location_label,received,
                        stage,safety,incident_id) VALUES(?,?,?,?,?,?,?,'received','[]',?)""",
                        (cid,str(body.request_id),digest(x_case_token),body.text,loc,body.location,time.time(),incident))
+            if body.answers:
+                db.execute("INSERT INTO intake_answers VALUES(?,?)",(cid,dump([a.model_dump() for a in body.answers])))
             if body.emergency:
                 db.execute("UPDATE triage_cases SET safety=? WHERE id=?",(dump(["other_immediate_danger"]),cid))
             audit(db, cid, "received", "citizen",location_id=loc,emergency=body.emergency,decision={"stage":"received","incident_id":incident},
@@ -378,7 +401,7 @@ def receive(body: Intake, x_case_token: str):
     with connection(True) as db:
         if db.execute("SELECT 1 FROM triage_log WHERE case_id=? AND action='safety_screened'", (cid,)).fetchone():
             return present(row_for(db,cid))
-        findings, flags = safety(body.text)
+        findings, flags = safety(clarified_text(body.text,body.answers))
         indicators = [item[0] for item in findings]
         if body.emergency and not indicators:
             indicators.append("other_immediate_danger")
@@ -433,22 +456,23 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
                    (lease, time.time()+45, cid))
         audit(db, cid, "analysis_started", "system", rule_version=VERSION,previous=row["stage"],decision="processing",
               reason="Analysis lease acquired.")
+        content=clarified_text(row["text"],read_answers(db,cid))
         cached=None
         if only_received:
             preview_row=db.execute("SELECT * FROM intake_previews WHERE id=? AND expires>?",(row["receipt"],time.time())).fetchone()
             received=db.execute("SELECT payload FROM triage_log WHERE case_id=? AND action='received' ORDER BY seq LIMIT 1",(cid,)).fetchone()
-            fingerprint=dump([row["text"],row["location_id"],row["location_label"],json.loads(received[0]).get("emergency",False)])
+            fingerprint=dump([content,row["location_id"],row["location_label"],json.loads(received[0]).get("emergency",False)])
             if preview_row and preview_row["owner_hash"]==row["owner_hash"] and preview_row["payload"]==fingerprint and preview_row["result"]:
                 cached=json.loads(preview_row["result"])
                 audit(db,cid,"citizen_preview_confirmed","citizen",rule_version=VERSION)
     started = time.perf_counter()
     try:
         from .datasets import channel_exercise
-        run = Run(**{**cached,"decision":Extraction.model_validate(cached["decision"])}) if cached else (await assess(row["text"],row["location_id"],row["location_label"],use_model=False) if channel_exercise.get()
-               else await assess(row["text"],row["location_id"],row["location_label"]))
+        run = Run(**{**cached,"decision":Extraction.model_validate(cached["decision"])}) if cached else (await assess(content,row["location_id"],row["location_label"],use_model=False) if channel_exercise.get()
+               else await assess(content,row["location_id"],row["location_label"]))
     except Exception:
         # Preserve the safety floor even if a provider adapter fails unexpectedly.
-        d = deterministic(row["text"], row["location_id"], row["location_label"])
+        d = deterministic(content, row["location_id"], row["location_label"])
         run = Run(d,None,"analysis_interrupted",round((time.perf_counter()-started)*1000,2),None,0)
     d = run.decision
     scores,semantic_state={},None
@@ -496,13 +520,13 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
                             uncertainty=list(dict.fromkeys(d.uncertainty+["updated_hazard_requires_review"])))
             effective=dump(combined)
             stage="urgent_review"
+        db.execute("""UPDATE triage_cases SET current=?,original=COALESCE(original,?),run_info=?,stage=?,candidates=?,safety=?,
+                   lease=NULL,lease_until=NULL,revision=revision+1 WHERE id=?""",
+                   (effective,decision,dump(metadata),stage,dump(candidates),dump(json.loads(effective)["emergency_indicators"]),cid))
         audit(db,cid,"department_recommended","rules" if run.fallback else "engine",
               previous={"department":json.loads(current["current"] or "{}").get("suggested_department")},
               decision={"department":json.loads(effective)["suggested_department"]},model_version=run.model,
               reason="Checked category and location against the jurisdiction directory.")
-        db.execute("""UPDATE triage_cases SET current=?,original=COALESCE(original,?),run_info=?,stage=?,candidates=?,safety=?,
-                   lease=NULL,lease_until=NULL,revision=revision+1 WHERE id=?""",
-                   (effective,decision,dump(metadata),stage,dump(candidates),dump(json.loads(effective)["emergency_indicators"]),cid))
         audit(db, cid, "analysis_failed" if run.fallback else "analysis_completed", "engine", **metadata,
               previous="processing",decision=stage,reason=run.fallback or "Structured extraction validated.")
         if run.fallback:

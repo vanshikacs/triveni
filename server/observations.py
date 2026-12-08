@@ -28,6 +28,12 @@ def affected_count(text):
             elif number in words:values.append(words[number])
     return values[0] if values and len(set(values))==1 else None
 
+DURATION=re.compile(r"(?:[\d०-९]+|one|two|three|four|five|एक|दो|तीन|चार|पाँच|teen|do|char)\s*(?:days?|hours?|weeks?|months?|दिन|घंटे|सप्ताह|महीने|din|hafte)|yesterday|since morning|कल से|सुबह से",re.I)
+
+def duration(text):
+    match=DURATION.search(text)
+    return match.group() if match else None
+
 def pin(label):
     m=re.search(r"GPS\s+(-?\d{1,3}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)(?: \(reported accuracy ±(\d+) m\))?",label)
     if not m:return None

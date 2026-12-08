@@ -1,3 +1,4 @@
+import StatusAudio, { stopSummaryAudio } from '../components/StatusAudio';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, request } from '../lib/live';
 import { dateTime, human, useTask } from '../lib/workflow';
@@ -53,7 +54,7 @@ function Media({ cid, m, headers }: { cid: string; m: Message; headers: Record<s
     <div>
       {url ? (
         m.media?.startsWith('audio/') ? (
-          <audio controls src={url} />
+          <audio controls src={url} onPlay={e => {stopSummaryAudio(); document.querySelectorAll("audio,video").forEach(el => {if(el !== e.currentTarget) (el as HTMLMediaElement).pause();});}} />
         ) : (
           <img src={url} alt="Complaint evidence" className="max-h-72" />
         )
@@ -256,6 +257,7 @@ export function Communications({
                 · Saved
               </small>
               <p>{m.note}</p>
+              {tab==="official"&&m.role==="Authorized staff"&&<StatusAudio cid={cid} headers={headers} messageId={m.id}/>}
               {m.media && <Media cid={cid} m={m} headers={headers} />}
               {m.can_moderate && (
                 <Moderator cid={cid} headers={headers} message={m} refresh={() => bump((x) => x + 1)} />
@@ -299,6 +301,7 @@ export function Communications({
                       />
                     </label>
                     <AudioCapture
+                      onText={setNote}
                       onAttach={(clip) => changeFile(new File([clip], 'Voice reply', { type: clip.type }))}
                     />
                   </fieldset>

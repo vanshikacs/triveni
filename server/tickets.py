@@ -7,12 +7,27 @@ from .intelligence import deterministic, norm, TERMS
 SEPARATOR = re.compile(r"[;।.!?\n,]+|\s+(?:and|also|aur|और|तथा|आउर|अउर)\s+", re.I)
 FAULT = re.compile(r"broken|damage|pothole|leak|burst|out\b|fail|not working|blocked|overflow|unlit|garbage|crack|dark|बंद|टूट|टुट|खराब|बह |रिस|गड्ढ|अंधेर|लीक|नहीं जल|नाहीं जर|toot|tut|kharab|gaddh|leak|band",re.I)
 CAUSAL = re.compile(r"because|causing|caused|due to|resulting|की वजह|के कारण|जिससे|isliye",re.I)
-CIVIC = {'road','water','streetlight','power','sanitation','school','anganwadi','municipal'}
+CIVIC = {'road','water','streetlight','power','sanitation','education','anganwadi','municipal'}
 
 def separate_faults(report,place,label,has_safety):
     if has_safety or CAUSAL.search(report):return {}
     clauses=[s.strip() for s in SEPARATOR.split(report) if s.strip()]
     if not 2<=len(clauses)<=6:return {}
+    # A shared predicate ("both ...", "dono kharab") can describe two distinct assets.
+    shared=re.search(r"\b(?:dono|both)\b|दोनों",clauses[-1],re.I)
+    if shared and len(clauses)==2:
+        suffix=clauses[-1][shared.start():].strip()
+        if FAULT.search(suffix) and not re.search(r"not damaged|not broken|kharab nahi|खराब नहीं",suffix,re.I):
+            subjects=[clauses[0],clauses[1][:shared.start()].strip()]
+            result={}
+            for subject in subjects:
+                evidence=subject+" "+suffix
+                decision=deterministic(evidence,place,label)
+                category=decision.category
+                if category not in CIVIC or category in result or not any(norm(t) in norm(subject) for t in TERMS.get(category,[])):
+                    break
+                result[category]=[subject,suffix]
+            if len(result)==2:return result
     parts={}
     for text in clauses:
         decision=deterministic(text,place,label)
@@ -43,12 +58,12 @@ def create_children(db,row,parts,actor="rules",routes=None,reason=None):
                        stage,safety,incident_id,original,current,run_info,revision)
                        VALUES(?,?,?,?,?,?,?,'manual_review','[]',?,?,?,?,1)""",
                    (cid,str(rid),row["owner_hash"],text,row["location_id"],row["location_label"],row["received"],iid,
-                    result,effective,dump(dict(fallback="split_rules_review",model_version="civic-split-v1",estimated_cost_usd=0,latency_ms=0))))
+                    result,effective,dump(dict(fallback="split_rules_review",model_version="civic-split-v2",estimated_cost_usd=0,latency_ms=0))))
         db.execute("INSERT INTO child_tickets VALUES(?,?,?)",(cid,row["id"],ordinal))
         if routes:db.execute("UPDATE triage_cases SET reviewed=1,stage='reviewed' WHERE id=?",(cid,))
-        audit(db,cid,"child_ticket_created",actor,rule_version="civic-split-v1",decision=routes[category] if routes else d.suggested_department,
+        audit(db,cid,"child_ticket_created",actor,rule_version="civic-split-v2",decision=routes[category] if routes else d.suggested_department,
               evidence_refs=["report:"+row["id"]],reason="Separate civic fault in an original report.")
-    audit(db,row["id"],"report_split",actor,rule_version="civic-split-v1",decision={"children":len(parts)},reason_ref=reason)
+    audit(db,row["id"],"report_split",actor,rule_version="civic-split-v2",decision={"children":len(parts)},reason_ref=reason)
 
 
 def children(db,parent,actor):

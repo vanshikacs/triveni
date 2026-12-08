@@ -141,9 +141,18 @@ def inspections(quarter:str,authorization:str=AUTH):
             point=next(r for r in rows if a["case_id"] in r["cases"])
             found=db.execute("SELECT max(at) FROM triage_log WHERE action='inspection_findings' AND json_extract(payload,'$.entity_id')=?",(a["id"],)).fetchone()[0]
             a["recurrence_after_findings"]=sum(r["received"]>found and r["category"]==point["category"] and r["location_id"]==point["location_id"] for r in rows) if found else None
+        delays={}
+        for r in period:
+            if not r["overdue"] or not r["department"]:continue
+            delays.setdefault(r["department"],[]).append(r["incident_id"])
+        for group in recurring:
+            related=[r for r in period if r["incident_id"] in group["evidence"]]
+            group["reopened"]=sum(r["cycle"]>1 or r["status"]=="reopened" for r in related)
+            group["hypothesis"]=("Check whether previously reported repairs have held." if group["reopened"] else
+                                 "Inspect whether the separate faults share a service asset or maintenance schedule.")
         from .insights import metrics
         seasonal=metrics(db,rows)["seasonal_monthly_means"]
-        return {"quarter":quarter,"recurrence":recurring,"assignments":assignments,"period_incidents":len(period),
+        return {"quarter":quarter,"review_delays":delays,"recurrence":recurring,"assignments":assignments,"period_incidents":len(period),
                 "current_backlog":sum(r["status"] not in {"verified","rejected"} for r in period),
                 "disputed_repairs":sum(bool(db.execute("SELECT 1 FROM case_feedback WHERE incident_id=? AND outcome='disputed'",(r["incident_id"],)).fetchone()) for r in period),
                 "seasonal_monthly_means":seasonal}
@@ -153,9 +162,11 @@ def verification_queue(authorization:str=AUTH):
     actor=staff(authorization)
     with connection() as db:
         queue=[]
+        accessible=0
         matrix={"TP":0,"FP":0,"TN":0,"FN":0}
         for row in db.execute("SELECT * FROM triage_cases ORDER BY received DESC"):
             if not allowed(actor,row):continue
+            accessible+=1
             signals=integrity_signals(row["text"])
             if db.execute("""SELECT 1 FROM image_fingerprints a JOIN image_fingerprints b ON a.digest=b.digest
                 JOIN triage_cases c ON c.id=b.case_id WHERE a.case_id=? AND c.incident_id<>? LIMIT 1""",
@@ -171,7 +182,8 @@ def verification_queue(authorization:str=AUTH):
         def ratio(n,d):return round(n/d,4) if d else None
         return {"queue":queue,"matrix":matrix,"rule_version":"integrity-v1","metrics":{
                 "accuracy":ratio(tp+tn,tp+tn+fp+fn),"precision":ratio(tp,tp+fp),"recall":ratio(tp,tp+fn),
-                "f1":ratio(2*tp,2*tp+fp+fn),"false_positive_rate":ratio(fp,fp+tn)}}
+                "f1":ratio(2*tp,2*tp+fp+fn),"false_positive_rate":ratio(fp,fp+tn),"false_negative_rate":ratio(fn,fn+tp),
+                "adjudicated_coverage":ratio(tp+fp+tn+fn,accessible),"awaiting_label_fraction":ratio(accessible-sum(matrix.values()),accessible)}}
 
 class Assignment(Form):
     quarter:str

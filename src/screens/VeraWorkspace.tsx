@@ -35,6 +35,7 @@ import { Authorities, Register } from './VeraRegister';
 import { MapView, Orchestrator, Room, Rooms, Timeline, Updates } from './VeraIncident';
 import './vera.css';
 const MapCanvas = lazy(() => import('./VeraMap')),
+  Geography = lazy(() => import('./Geography')),
   Drishti = lazy(() => import('./Drishti'));
 const icons = [House, AlertTriangle, Zap, Radio, MapPin, Video, Building2, FileBarChart2, BarChart3];
 const titles: Record<Section, [string, string]> = {
@@ -94,6 +95,7 @@ export default function VeraWorkspace({
     [risk, setRisk] = useState('All'),
     [district,setDistrict]=useState('All'),
     [query, setQuery] = useState('');
+  const [overviewCase, selectOverviewCase] = useState<string | null>(null);
   useEffect(() => {
     setRegion('All');
     setRisk('All');
@@ -146,13 +148,14 @@ export default function VeraWorkspace({
       (section !== 'updates' ||
         [r.incident_id, r.summary, category(r)].join(' ').toLowerCase().includes(query.trim().toLowerCase())),
   );
-  const matched = visible.find((item) => item.incident_id === chosen || item.cases.includes(chosen || ''));
+  const focused = section === 'overview' && !demo ? overviewCase || chosen : chosen;
+  const matched = visible.find((item) => item.incident_id === focused || item.cases.includes(focused || ''));
   const selected =
     matched ||
-    (!chosen ? [...visible].sort(compare)[0] : undefined);
+    (!focused ? [...visible].sort(compare)[0] : undefined);
   const r =
-      selected && chosen && selected.cases.includes(chosen)
-        ? { ...selected, cases: [chosen, ...selected.cases.filter((id) => id !== chosen)] }
+      selected && focused && selected.cases.includes(focused)
+        ? { ...selected, cases: [focused, ...selected.cases.filter((id) => id !== focused)] }
         : selected,
     cid = r?.cases[0];
   const needsDetail =
@@ -227,6 +230,11 @@ export default function VeraWorkspace({
     </select>
   );
   const ready = demo || data !== null;
+  const overviewMap = section === 'overview' && token ? (
+    <Suspense fallback={<p role="status">Loading incident map…</p>}>
+      <Geography token={token} initial={chosen} embedded onCaseChange={selectOverviewCase} refreshVersion={revision} />
+    </Suspense>
+  ) : null;
   return (
     <section className="vera operations-content"><div className="v-main">
         {demo&&<nav className="context-tabs" aria-label="Fictional exercise">{sections.map(([key,label])=><a href={link(key)} key={key} aria-current={key===section?'page':undefined}>{key==='overview'?'Exercise overview':label}</a>)}</nav>}
@@ -276,12 +284,15 @@ export default function VeraWorkspace({
           </p>
         )}
         {!ready && !error && <p role="status">Loading authorized incidents…</p>}
+        {!ready && error && overviewMap}
         {ready && (
           <>
             {section === 'overview' ? (
               <>
-                <Overview rows={rows} link={link} />
-                {r && (
+                <Overview rows={rows} link={link} mapCaseId={overviewCase || undefined}>
+                  {overviewMap}
+                </Overview>
+                {demo && r && (
                   <div className="v-columns">
                     <Panel title="Tactical response map" icon={MapPin}>
                       <Suspense>
@@ -296,6 +307,7 @@ export default function VeraWorkspace({
                     {facts && <Timeline facts={facts} />}
                   </div>
                 )}
+                {!demo && facts && <Timeline facts={facts} showCaseLink />}
               </>
             ) : section === 'priority' || section === 'reports' ? (
               <Register key={section} rows={rows} link={link} report={section === 'reports'} token={token} />

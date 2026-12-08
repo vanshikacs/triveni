@@ -1,3 +1,4 @@
+import { Medal, MessagesSquare, ShieldCheck, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { request } from '../lib/live';
 import { dateTime, human } from '../lib/workflow';
@@ -40,111 +41,153 @@ export default function RecognitionRank({
   const [data, setData] = useState<Profile | null>(null),
     [error, setError] = useState('');
   useEffect(() => {
-    let active = true;
+    if (!token) {
+      setData(null);
+      setError('');
+      return;
+    }
+    let valid = true;
     request<Profile>('/citizen/contributions', { Authorization: 'Bearer ' + token })
       .then((d) => {
-        if (active) {
+        if (valid) {
           setData(d);
           setError('');
         }
       })
       .catch(() => {
-        if (active) setError('Private standings unavailable.');
+        if (valid) setError('Private standings unavailable.');
       });
     return () => {
-      active = false;
+      valid = false;
     };
   }, [token, version, attempt]);
-  return (
-    <section className="service-card">
-      <h3>My Jan Samman</h3>
-      {error ? (
-        <p role="alert">
-          {error} <button onClick={() => bump((v) => v + 1)}>Retry</button>
+  const q = data?.quality,
+    district = Object.entries(q?.districts || {}).sort(([a], [b]) => a.localeCompare(b))[0];
+  const next = q?.next,
+    score = q?.score,
+    achieved = data?.history || [];
+  if (compact)
+    return (
+      <section className="service-card">
+        <h3>My Jan Samman</h3>
+        <p>
+          {score ?? '—'}/100 civic score · {(data?.points ?? 0).toLocaleString()} recognition points
         </p>
-      ) : data ? (
-        <>
-          <p>
-            {data.points} recognition points · {data.verified_reports} verified reports · {data.contributions}{' '}
-            verified contributions · {data.resolved_incidents} incidents helped resolve
-          </p>
-          <div className="quality-summary">
-            <strong>
-              {data.quality.score === null
-                ? 'Awaiting a reviewed civic contribution'
-                : data.quality.score + ' / 100'}
-            </strong>
-            <span>Contribution quality · {data.quality.level || 'Awaiting review'}</span>
+        <a href="#samman">View recognition and contributions</a>
+      </section>
+    );
+  return (
+    <article className="honour-card">
+      <header className="honour-title">
+        <span className="trophy-seal">
+          <Trophy size={34} />
+        </span>
+        <div>
+          <h1>Jan Samman</h1>
+          <p>Good citizenship deserves recognition.</p>
+          <span className="achievement-level">{q?.level || 'Awaiting verified contributions'}</span>
+        </div>
+      </header>
+      {error && (
+        <p role="alert">
+          {error} <button onClick={() => bump((i) => i + 1)}>Retry</button>
+        </p>
+      )}
+      <div className="honour-kpis">
+        {[
+          ['Civic score', score == null ? '—' : score + '/100'],
+          ['Recognition points', data ? data.points.toLocaleString() : '—'],
+          ['District rank', district?.[1].rank ? '#' + district[1].rank : '—'],
+          ['State rank', q?.rank ? '#' + q.rank : '—'],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <span>{k}</span>
+            <strong>{v}</strong>
           </div>
-          <p>
-            State rank · {data.quality.rank ?? 'Awaiting eligibility'} · {data.quality.eligible} eligible
-            participants
-          </p>
-          {!Object.keys(data.quality.districts).length && <p>District rank · Awaiting a reviewed contribution with a verified district.</p>}
-          {Object.entries(data.quality.districts).map(([name, r]) => (
-            <p key={name}>
-              {name} · Rank {r.rank ?? 'Awaiting eligibility'} · {r.eligible} eligible
+        ))}
+      </div>
+      <section className="honour-progress">
+        <h2>
+          {next
+            ? 'Progress towards ' + next.label
+            : q?.level
+              ? 'Highest recognition level'
+              : 'Your first recognition'}
+        </h2>
+        <progress aria-label="Recognition level progress" max={next?.score || 100} value={score || 0} />
+        <p>
+          {next && score != null
+            ? Math.max(0, Math.ceil((next.score - score) * 10) / 10) + ' more civic-score points required'
+            : q?.level
+              ? 'All quality thresholds reached.'
+              : 'A reviewed civic contribution starts your progress.'}
+        </p>
+      </section>
+      <h2>Your achievements</h2>
+      <div className="achievement-grid">
+        {[
+          { icon: ShieldCheck, label: 'Verified reporter', earned: !!data?.verified_reports },
+          {
+            icon: MessagesSquare,
+            label: 'Helpful contributor',
+            earned: achieved.some((e) => e.kind === 'reviewed_evidence'),
+          },
+          { icon: Medal, label: 'Repair confirmed', earned: !!data?.resolved_incidents },
+        ].map(({ icon: Icon, label, earned }) => (
+          <div key={label} className={earned ? 'earned' : ''}>
+            <Icon size={23} />
+            <strong>{label}</strong>
+            <small>{earned ? 'Earned' : 'To earn'}</small>
+          </div>
+        ))}
+      </div>
+      {!token && (
+        <p>
+          <a href="#profile">Sign in and link your receipts</a> to see your private standing.
+        </p>
+      )}
+      {token && !data && !error && <p role="status">Loading your contributions…</p>}
+      <details>
+        <summary>How recognition works</summary>
+        <p>
+          Two distinct, independently reviewed civic outcomes qualify for a rank. Average quality determines
+          ranking. Recognition points accumulate separately. Only consented names appear publicly.
+        </p>
+        {q && (
+          <>
+            <p>
+              {q.count} reviewed incidents · {q.eligible} eligible statewide · {data?.points} recognition
+              points
+            </p>
+            {Object.entries(q.weights).map(([k, v]) => (
+              <p key={k}>
+                {human(k)} · {v}% weight · {q.breakdown[k] ?? 'Awaiting evidence'}
+              </p>
+            ))}
+            {Object.entries(q.districts).map(([name, r]) => (
+              <p key={name}>
+                {name} · {r.rank ? '#' + r.rank : 'Awaiting eligibility'} of {r.eligible} eligible
+              </p>
+            ))}
+          </>
+        )}
+      </details>
+      {data && (
+        <details>
+          <summary>Contribution history ({achieved.length})</summary>
+          {achieved.slice(0, 50).map((h) => (
+            <p key={h.case_id + h.kind}>
+              {dateTime(h.at)} · <a href={'#history/' + h.case_id}>{human(h.kind)}</a> · +{h.points}
             </p>
           ))}
-          <p>
-            {data.quality.count} distinct reviewed incidents · {data.quality.minimum} required for a quality
-            rank.{' '}
-            {data.quality.next
-              ? 'Next level · ' + data.quality.next.label + ' at ' + data.quality.next.score + '/100.'
-              : ''}
-          </p>
-          {data.quality.next && data.quality.score !== null && (
-            <progress
-              aria-label="Progress toward next recognition level"
-              value={data.quality.score}
-              max={data.quality.next.score}
-            />
-          )}
-          <p>Achievements · {data.badges.join(', ') || 'None yet'}</p>
-          {!compact && (
-            <details>
-              <summary>Quality score breakdown</summary>
-              {Object.entries(data.quality.weights).map(([k, v]) => (
-                <p key={k}>
-                  {human(k)} · {v}% weight · {data.quality.breakdown[k] ?? 'Awaiting evidence'}
-                </p>
-              ))}
-              <p>
-                This demonstration policy uses reviewer assessments of verified civic outcomes on a 0–4 scale.
-                Each distinct incident carries equal weight. Request a correction in your private complaint
-                conversation.
-              </p>
-              {data.quality.reviews.map((r) => (
-                <p key={r.case_id + r.cycle}>
-                  <a href={'#messages/' + r.case_id}>
-                    {dateTime(r.reviewed)} · Repair {r.cycle}
-                  </a>{' '}
-                  · {r.reason}
-                </p>
-              ))}
-            </details>
-          )}
-          {compact ? (
-            <a href="#samman">View contribution history</a>
-          ) : (
-            <details>
-              <summary>Contribution history ({data.history.length})</summary>
-              <p>
-                {Object.entries(data.policy)
-                  .map(([kind, points]) => human(kind) + ' · ' + points + ' points')
-                  .join(' / ')}
-              </p>
-              {data.history.map((h) => (
-                <p key={h.case_id + h.kind}>
-                  {dateTime(h.at)} · {h.case_id} · {human(h.kind)} · +{h.points}
-                </p>
-              ))}
-            </details>
-          )}
-        </>
-      ) : (
-        <p>Loading private standings…</p>
+          {q?.reviews.map((r) => (
+            <p key={r.case_id + r.cycle}>
+              {dateTime(r.reviewed)} · <a href={'#messages/' + r.case_id}>Review and corrections</a> ·{' '}
+              {r.reason}
+            </p>
+          ))}
+        </details>
       )}
-    </section>
+    </article>
   );
 }

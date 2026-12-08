@@ -42,6 +42,63 @@ class FinalWorkflow(unittest.TestCase):
         self.assertEqual(res.status_code,status,(path,res.text))
         return res.json()
 
+    def test_receipt_map_uses_only_owners_pin_and_matching_public_office(self):
+        from server.observations import distance
+        cid=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="The water pipe leaks near a park.",
+                        location="Park gate GPS 26.85, 80.94",location_id=self.place))["id"]
+        path="/cases/"+cid+"/map"
+        directory=Path(os.environ["TRIVENI_RESOURCE_DIRECTORY"])
+        office=dict(name="Water office",kind="water",department_id="TRV-water-urban",lat=26.86,lon=80.95,accuracy_m=20,
+                    location_id=self.place,public_listing=True,source="https://example.invalid/test",verified_until=int(time.time())+3600)
+        excluded=[dict(office,lat=26.85,lon=80.94,**change) for change in (
+            {"public_listing":False},{"department_id":"TRV-water-rural"},{"location_id":"village-165576"},
+            {"verified_until":1},{"department_id":None})]
+        directory.write_text(json.dumps([*excluded,dict(office,name="Distant office",lat=27.0),office]))
+        result=self.call("GET",path,self.owner)
+        self.assertEqual(result["office"]["name"],office["name"])
+        self.assertEqual(result["office"]["distance_m"],distance({"lat":26.85,"lon":80.94},office))
+        self.assertEqual(set(result["office"]),{"name","kind","lat","lon","demonstration","distance_m"})
+        self.call("GET",path,{},status=404)
+        self.call("GET",path,{"X-Case-Token":"z"*48},status=404)
+        directory.write_text(json.dumps(excluded))
+        missing=self.call("GET",path,self.owner)
+        self.assertIsNone(missing["office"])
+        self.assertEqual(missing["department"],"TRV-water-urban")
+        no_pin=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="The water pipe leaks by the school.",location_id=self.place))["id"]
+        directory.write_text(json.dumps([office]))
+        no_coords=self.call("GET","/cases/"+no_pin+"/map",self.owner)
+        self.assertIsNone(no_coords["pin"]);self.assertIsNone(no_coords["office"])
+
+    def test_status_transcript_privacy_latest_revision_and_failed_voice(self):
+        cid=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="The water pipe leaks beside the bus stop.",location_id=self.place))["id"]
+        path="/cases/"+cid
+        self.call("POST",path+"/process",self.owner,{})
+        old=self.call("GET",path+"/spoken-status",self.owner)
+        self.assertIn(cid,old["text"])
+        self.assertIn("शिकायत",self.call("GET",path+"/spoken-status?language=hi",self.owner)["text"])
+        self.assertIn(self.client.get("/api"+path+"/spoken-status",headers=self.auth["police"]).status_code,(403,404))
+        self.call("GET",path+"/spoken-status?language=unknown",self.owner,status=422)
+        private=self.call("POST",path+"/communications",self.owner,dict(channel="private",note="Private citizen clarification"))
+        self.call("GET",path+"/spoken-status?message_id="+str(private["id"]),self.owner,status=404)
+        official=self.call("POST",path+"/communications",self.auth["water"],dict(channel="official",note="The inspection is underway."))
+        new=self.call("GET",path+"/spoken-status",self.owner)
+        self.assertNotEqual(old["transcript_hash"],new["transcript_hash"])
+        self.assertIn("The inspection is underway.",new["text"])
+        self.assertNotIn("Private citizen clarification",new["text"])
+        self.call("POST",path+"/spoken-status",self.owner,dict(language="en",transcript_hash=old["transcript_hash"]),409)
+        with patch.dict(os.environ,TRIVENI_TTS_API_KEY="test",TRIVENI_TTS_LANGUAGES="en, hi"), patch("server.channel_media.synthesize",new=AsyncMock(return_value=None)):
+            self.assertEqual(self.call("GET",path+"/spoken-status",self.owner)["voice_source"],"provider")
+            self.call("POST",path+"/spoken-status",self.owner,dict(language="en",message_id=official["id"]),503)
+            regional=self.call("POST",path+"/communications",self.auth["water"],dict(channel="official",note="हमनी के गाँव में पानी नइखे आवत।"))
+            reply=self.call("GET",path+"/spoken-status?message_id="+str(regional["id"]),self.owner)
+            self.assertEqual((reply["language"],reply["voice_source"]),("bho",None))
+
+    def test_shared_predicate_split_is_grounded_in_two_assets(self):
+        from server.tickets import separate_faults
+        parts=separate_faults("Hamare area mein streetlight aur road dono kharab hain.",self.place,"",False)
+        self.assertEqual(set(parts),{"road","streetlight"})
+        self.assertFalse(separate_faults("Hamare area mein streetlight aur road dono kharab nahi hain.",self.place,"",False))
+
     def test_private_attachments_retries_and_technical_support(self):
         create=lambda: self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="The water pipe leaks outside the exercise gate.",location_id=self.place))["id"]
         cid=create();other=create();path="/cases/"+cid+"/communications"
@@ -191,6 +248,8 @@ class FinalWorkflow(unittest.TestCase):
             self.assertEqual(item["state"],"smtp_accepted")
             msg=smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
             self.assertEqual(msg["To"],"desk@test.example")
+            attached=[p for call in smtp.return_value.__enter__.return_value.send_message.call_args_list for p in call.args[0].iter_attachments()]
+            self.assertTrue(any(p.get_content_type()=="application/pdf" and p.get_payload(decode=True).startswith(b"%PDF") for p in attached))
             raw=json.dumps(dict(notification_id=item["id"],case_id=case["id"],outcome="delivered")).encode()
             stamp=str(int(time.time()))
             path="/api/officer/notifications/delivery-confirmation"
@@ -200,6 +259,159 @@ class FinalWorkflow(unittest.TestCase):
             for _ in range(2):
                 res=self.client.post(path,headers=headers,content=raw)
                 self.assertEqual(res.json(),{"state":"provider_delivered"})
+
+    def test_unified_map_counts_owned_pins_supporting_offices_and_date_filters(self):
+        from datetime import datetime,timedelta,timezone
+        from server.observations import distance
+        peer={"X-Case-Token":secrets.token_hex(24)}
+        def report(headers,location):
+            return self.call("POST","/cases",headers,dict(request_id=str(uuid4()),text="The water pipe leaks at the blue park gate.",
+                               location=location,location_id=self.place))
+        one=report(self.owner,"Exercise park GPS 26.8431, 80.9473")
+        two=report(peer,"Private address GPS 26.8437, 80.9479")
+        cid=one["id"];work="/officer/cases/"+cid
+        self.call("POST","/officer/cases/"+two["id"]+"/decision",self.admin,dict(category="water",department="TRV-water-urban",
+                  urgency="P3",revision=self.call("GET","/cases/"+two["id"],peer)["revision"],
+                  incident_id=one["incident_id"],reason="Confirmed the same water pipe and park gate."))
+        resource=dict(kind="water",name="Demo water office",department_id="TRV-water-urban",public_listing=True,demonstration=True,
+                      source="https://example.invalid/directory",verified_until=int(time.time())+3600,
+                      location_id=self.place,lat=26.85,lon=80.94)
+        hospital=dict(resource,kind="hospital",name="Demo hospital",department_id="TRV-health",lat=26.87)
+        Path(os.environ["TRIVENI_RESOURCE_DIRECTORY"]).write_text(json.dumps([resource,hospital]))
+        invitation=self.call("POST",work+"/assistance",self.auth["water"],dict(department="TRV-health",reason="Inspect the reported water contamination."))["id"]
+        def mine(q=""):
+            return self.call("POST","/geography?mine=true"+q,{},dict(receipts=[dict(case_id=cid,token=self.owner["X-Case-Token"])]))
+        self.assertEqual(len(mine()["points"][0]["offices"]),1)
+        self.call("POST","/officer/assistance/"+invitation,self.auth["medical"],dict(state="acknowledged",reason="Joined this incident."))
+        self.call("POST","/cases/"+cid+"/communications",self.auth["water"],dict(channel="official",note="The crew inspected the valve."))
+        self.call("POST","/cases/"+cid+"/communications",self.auth["water"],dict(channel="private",note="Private receipt reply."))
+        data=mine();p=data["points"][0];hot=data["hotspots"][0]
+        self.assertEqual(p["latest"]["note"],"The crew inspected the valve.")
+        self.assertNotIn("Private receipt reply",json.dumps(data))
+        self.assertEqual((hot["incident_count"],hot["complaint_count"],hot["active_count"]),(1,2,1))
+        self.assertEqual(set(p["case_ids"]),{cid});self.assertNotIn("Private address",json.dumps(data))
+        self.assertEqual([o["role"] for o in p["offices"]],["primary","supporting"])
+        self.assertEqual([o["distance_m"] for o in p["offices"]],[distance(p["pin"],o) for o in [resource,hospital]])
+        self.assertEqual(self.call("GET","/geography",self.auth["water"])["points"][0]["offices"],p["offices"])
+        public=self.call("GET","/geography",{});self.assertEqual(public["points"],[]);self.assertEqual(len(public["resources"]),2)
+        bad=self.call("POST","/geography",{},dict(receipts=[dict(case_id=cid,token=peer["X-Case-Token"])]))
+        self.assertEqual(bad["points"],[])
+        day=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
+        self.assertEqual(len(mine(f"&start={day}&end={day}")["points"]),1)
+        self.assertEqual(mine(f"&end={day-timedelta(days=1)}")["points"],[])
+        self.call("GET",f"/geography?start={day}&end={day-timedelta(days=1)}",{},status=422)
+        self.assertEqual(mine("&category=fire")["hotspots"],[])
+        self.assertEqual(mine("&district=Sitapur")["points"],[])
+
+    def test_geography_followup_support_brief_and_notices(self):
+        bodies=[("Water pipe leaks at the park beside the east gate.",26.8431),
+                ("A streetlight is broken on the north lane.",26.8445),
+                ("Garbage collection stopped outside the west library.",26.8471)]
+        paths=[]
+        for text,lat in bodies:
+            req=dict(request_id=str(uuid4()),text=text,location=f"GPS {lat}, 80.9473",location_id=self.place)
+            if not paths:
+                draft=self.call("POST","/intake-preview",self.owner,req)
+                self.assertEqual(draft["question"]["key"],"supply")
+                req.update(request_id=str(uuid4()),answers=[{"key":"supply","value":"The household connection since morning."}],preferred_language="hi")
+                nxt=self.call("POST","/intake-preview",self.owner,req)
+                self.assertEqual(nxt["reported_duration"],"since morning")
+            cid=self.call("POST","/cases",self.owner,req)["id"]
+            self.call("POST","/cases/"+cid+"/process",self.owner,{})
+            paths.append("/cases/"+cid)
+        path=paths[0];work="/officer"+path
+        def geo(params="",auth=None):return self.call("GET","/geography"+params,auth or {})
+        public=geo()
+        self.assertEqual([r["incident_count"] for r in public["points"]],[3],public)
+        self.assertNotIn("TC-",json.dumps(public))
+        self.assertNotIn("26.8431",json.dumps(public))
+        self.assertEqual(geo("?category=water")["hotspots"],[])
+        self.assertEqual(len(geo("?category=water",self.auth["water"])["points"]),1)
+        self.assertEqual(geo("",self.auth["police"])["points"],[])
+        self.assertEqual(self.call("GET",path+"/timeline",self.owner)["intake_answers"][0]["key"],"supply")
+        foreign={"X-Case-Token":"0"*40}
+        self.assertIn(self.client.get("/api"+path+"/notices",headers=foreign).status_code,(403,404))
+        feed=self.call("GET",path+"/notices",self.owner)
+        self.assertGreater(feed["unread"],0)
+        self.call("POST",path+"/notices/read",self.owner,{"through":feed["items"][0]["id"]})
+        self.assertEqual(self.call("GET",path+"/notices",self.owner)["unread"],0)
+        brief=self.call("GET",work+"/briefs",self.auth["water"])[0]["version"]
+        download="/api"+work+"/briefs/"+str(brief)
+        pdf=self.client.get(download,headers=self.auth["water"])
+        self.assertTrue(pdf.content.startswith(b"%PDF"));self.assertIn("application/pdf",pdf.headers["content-type"])
+        self.assertIn(self.client.get(download,headers=foreign).status_code,(403,404))
+        rid=self.call("POST",work+"/assistance",self.auth["water"],dict(required=True,department="TRV-health",reason="Check potential impact on safe drinking water."))["id"]
+        def act(kind,status=200,**kw):
+            rev=self.call("GET",path+"/timeline",self.owner)["work"]["revision"]
+            return self.call("POST",work+"/action",self.auth["water"],dict(action=kind,revision=rev,note="Crew inspected the main pipe.",**kw),status)
+        act("accept");act("progress")
+        eid=self.call("POST",path+"/evidence",self.auth["water"],dict(caption="Site inspection and repair confirmed at the east gate."))["id"]
+        act("resolve",409,evidence_id=eid)
+        self.call("POST","/officer/assistance/"+rid,self.auth["medical"],dict(state="acknowledged",reason="Health desk inspected the supply."))
+        self.call("POST","/officer/assistance/"+rid+"/finish",self.auth["medical"],dict(reason="Water quality review completed."))
+        act("resolve",evidence_id=eid)
+        self.assertFalse(geo("?category=water",self.auth["water"])["points"])
+        self.assertEqual(geo("?lifecycle=history",self.auth["water"])["points"][0]["status"],"awaiting_feedback")
+        self.call("POST",path+"/feedback",self.owner,dict(cycle=1,outcome="confirmed",rating=5,note="Water is restored."))
+        self.assertEqual(geo()["points"],[])
+        self.assertEqual(geo("?history=true")["points"][0]["active_count"],2)
+        self.call("POST",path+"/feedback",self.owner,dict(cycle=1,outcome="disputed",rating=2,note="The repaired pipe leaks again."))
+        self.assertEqual(geo()["points"][0]["active_count"],3)
+        self.assertGreater(self.call("GET",work+"/briefs",self.admin)[0]["version"],brief)
+        self.assertEqual(self.client.get(download,headers=self.admin).content,pdf.content)
+
+    def test_twilio_whatsapp_confirmation_replay_optout_and_receipts(self):
+        import asyncio
+        from urllib.parse import parse_qs, urlsplit
+        from server import twilio_wa as wa
+        from server.cases import connection
+        acct="AC"+"a"*32;token="fixture-key";sender="whatsapp:+12025550101";to="whatsapp:+12025550102"
+        # This test drives the queue through its mock transport. Keep the lifespan worker from racing it.
+        with patch.object(wa,"drain",new_callable=AsyncMock), patch.dict(os.environ,TWILIO_ACCOUNT_SID=acct,TWILIO_AUTH_TOKEN=token,TWILIO_WHATSAPP_FROM=to,TRIVENI_CHANNEL_SECRET="k"*40,
+                        TRIVENI_WHATSAPP_MODE="sandbox",PUBLIC_BASE_URL="https://exercise.example"):
+            requests=[]
+            def transport(req):
+                requests.append(parse_qs(req.content.decode()))
+                return httpx.Response(201,json={"sid":"SM"+format(len(requests),"032x")})
+            async def drain():
+                async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+                    for _ in range(20):
+                        incoming=await wa.process_one(client);outgoing=await wa.send_one(client)
+                        if not incoming and not outgoing:break
+            def signed(path,data):
+                raw="https://exercise.example"+path+"".join(k+data[k] for k in sorted(data))
+                return self.client.post(path,data=data,headers={"X-Twilio-Signature":base64.b64encode(hmac.digest(token.encode(),raw.encode(),"sha1")).decode()})
+            path=wa.BASE+"/inbound"
+            def incoming(i,text):
+                return {"AccountSid":acct,"From":sender,"To":to,"MessageSid":"SM"+format(i,"032x"),"Body":text}
+            first=incoming(10,"The water pipe leaks outside the park.")
+            self.assertEqual(self.client.post(path,data=first).status_code,403)
+            for _ in range(2):self.assertEqual(signed(path,first).status_code,200)
+            asyncio.run(drain());self.assertEqual(len(requests),1)
+            self.assertIn("DETAIL",requests[-1]["Body"][0])
+            for i,t in enumerate(["DETAIL The main pipe for three days.","UPDATES ON","YES","STATUS"],11):
+                self.assertEqual(signed(path,incoming(i,t)).status_code,200);asyncio.run(drain())
+            with connection() as db:
+                r=db.execute("SELECT * FROM triage_cases").fetchall()
+                self.assertEqual(len(r),1);self.assertIn("three days",r[0]["text"])
+                cid=r[0]["id"]
+            self.assertIn(cid,requests[-1]["Body"][0])
+            url=urlsplit(requests[-1]["StatusCallback"][0]);callback=url.path+"?"+url.query
+            fields=dict(AccountSid=acct,MessageSid="SM"+format(len(requests),"032x"),MessageStatus="delivered")
+            self.assertEqual(signed(callback,fields).status_code,204)
+            self.assertEqual(signed(callback,dict(fields,MessageStatus="queued")).status_code,204)
+            with connection(True) as db:
+                self.assertEqual(db.execute("SELECT state FROM wa_jobs ORDER BY id DESC LIMIT 1").fetchone()[0],"delivered")
+                db.execute("UPDATE wa_subscriptions SET last_inbound=0")
+                wa.queue_update(db,cid,"overdue_review","expired-window")
+            n=len(requests);asyncio.run(drain());self.assertEqual(len(requests),n)
+            with connection() as db:self.assertEqual(db.execute("SELECT state FROM wa_jobs WHERE dedup='expired-window'").fetchone()[0],"template_unavailable")
+            self.assertEqual(signed(path,incoming(15,"STATUS "+cid)).status_code,200);asyncio.run(drain())
+            self.assertIn(cid,requests[-1]["Body"][0])
+            self.assertEqual(signed(path,incoming(16,"STATUS TC-"+"0"*32)).status_code,200);asyncio.run(drain())
+            self.assertIn("unavailable",requests[-1]["Body"][0])
+            self.assertEqual(signed(path,incoming(17,"STOP")).status_code,200);asyncio.run(drain())
+            with connection() as db:self.assertEqual(db.execute("SELECT opted_in FROM wa_subscriptions").fetchone()[0],0)
 
     def test_manual_split_preserves_original_and_rejects_duplicate(self):
         text="The pole lamp flickers nearby. The tap yields brown water."
@@ -261,7 +473,7 @@ class FinalWorkflow(unittest.TestCase):
         self.call("GET",case+"/communications",water,status=404)
         while deliver():pass
         notices=get("/officer/notifications",police)
-        self.assertIn("sandbox_delivered",[v["state"] for v in notices])
+        self.assertIn("awaiting_email_configuration",[v["state"] for v in notices])
         self.assertEqual(get("/officer/tactical",police)["points"][0]["accuracy_m"],8)
         resource=get(staff+"/response",police)["resources"][0]
         self.assertGreater(resource["straight_line_m"],0)

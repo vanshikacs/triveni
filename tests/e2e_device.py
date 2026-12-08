@@ -26,7 +26,7 @@ def check(url,db,officer,reviewer):
             cdp.send("Network.emulateNetworkConditions",{"offline":False,"latency":latency,
                      "downloadThroughput":rate,"uploadThroughput":rate})
             page.goto(url)
-            expect(page.get_by_role("link",name="Speak to TRIVENI")).to_be_visible()
+            expect(page.locator(".citizen-hero").get_by_role("link",name="Report an Issue")).to_be_visible()
             timings[label]=page.evaluate("""() => {const n=performance.getEntriesByType('navigation')[0];
                 return {dom_ms:Math.round(n.domContentLoadedEventEnd),load_ms:Math.round(n.loadEventEnd),
                         home_visible_ms:Math.round(performance.now())}}""")
@@ -38,7 +38,8 @@ def check(url,db,officer,reviewer):
         expect(page.get_by_role("link",name="Skip to content")).to_be_focused()
         page.keyboard.press("Enter")
         expect(page.locator("#main")).to_be_focused()
-        page.get_by_role("link",name="Speak to TRIVENI").click()
+        page.locator(".citizen-hero").get_by_role("link",name="Report an Issue").click()
+        page.get_by_role("button",name="Speak to TRIVENI").click()
         expect(page.locator("#complaint")).to_have_value("The water pipe is leaking at the blue gate.")
         page.get_by_role("button",name="Use my GPS location").click()
         expect(page.locator("#loc")).to_have_value("")

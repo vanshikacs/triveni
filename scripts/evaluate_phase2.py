@@ -18,7 +18,8 @@ from server.model import assess, settings
 def matrix_rates(cells):
     tp,fp,fn=(cells[k] for k in ("TP","FP","FN"))
     def ratio(a,b):return round(a/b,4) if b else None
-    return {"precision":ratio(tp,tp+fp),"recall":ratio(tp,tp+fn),"f1":ratio(2*tp,2*tp+fp+fn)}
+    return {"precision":ratio(tp,tp+fp),"recall":ratio(tp,tp+fn),"f1":ratio(2*tp,2*tp+fp+fn),
+            "false_positive_rate":ratio(fp,fp+cells["TN"]),"false_negative_rate":ratio(fn,fn+tp)}
 
 async def measure(rows, live):
     matrices={};languages={}
@@ -91,6 +92,11 @@ async def benchmark(live):
     seen = {json.loads(l)["text"].casefold().strip() for l in (DATA/"grievances.jsonl").read_text(encoding="utf8").splitlines()}
     result = {"engine_files_sha256":{name:hashlib.sha256((ROOT/"server"/name).read_bytes()).hexdigest()
                                      for name in ("intelligence.py","model.py")}}
+    availability=None
+    if live and settings()[1]:
+        probe=await assess("A water pipe leaks beside the fictional training hall.","municipal_corporation-249234")
+        if probe.fallback:
+            availability={"status":"not_run","reason":probe.fallback,"model":probe.model,"probe_attempts":probe.attempts}
     for name, file in (("regression",DATA/"evaluation.jsonl"),("blind",ROOT/"tests/assessment/blind.jsonl")):
         rows = [json.loads(l) for l in file.read_text(encoding="utf8").splitlines()]
         if len({r["id"] for r in rows}) != len(rows) or {r["language"] for r in rows} != {"hi","en","hinglish","awa","bho"}:
@@ -105,7 +111,9 @@ async def benchmark(live):
         baseline["emergency_recall"] = round(1-len(baseline["emergency_false_negatives"])/baseline["emergency_cases"],4)
         result[name] = {"input_sha256":hashlib.sha256(file.read_bytes()).hexdigest(),"browser":baseline,
                         "deterministic":await measure(rows,False)}
-        if live and settings()[1]:
+        if availability:
+            result[name]["hybrid"]=availability
+        elif live and settings()[1]:
             result[name]["hybrid"] = await measure(rows, True)
         else:
             result[name]["hybrid"] = {"status":"not_run","reason":"missing_credentials" if not settings()[1] else "live_not_requested"}

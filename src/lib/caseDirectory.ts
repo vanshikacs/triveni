@@ -14,6 +14,9 @@ export type Conversation = {
   priority: string;
   headers: Record<string, string>;
   supporting?: boolean;
+  received?:number;
+  update?:string;
+  workStatus?:string;
 };
 export function receiptEntry(d: Detail, headers: Record<string, string>): Conversation {
   const c = d.case,
@@ -21,6 +24,7 @@ export function receiptEntry(d: Detail, headers: Record<string, string>): Conver
     match = d.location?.match(/GPS\s+(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
   return {
     id: c.id,
+    received:c.received,workStatus:d.work.status,update:d.timeline.at(-1)?.note || undefined,
     incident: c.incident_id,
     title: p?.category || 'Awaiting assessment',
     department: p?.suggested_department || null,

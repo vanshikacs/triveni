@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { request } from '../lib/live';
 import { useTask, dateTime } from '../lib/workflow';
 const faq = [
+  ['What if I need emergency assistance?', 'For immediate danger, call 112 directly. In Uttar Pradesh, Jansunwai is the official grievance portal. TRIVENI complements these services.', 'home','Emergency assistance'],
+  ['How can I switch languages or listen to updates?', 'Choose Hindi or English in the header. Reports can also be written in Hinglish, Awadhi or Bhojpuri. Open a receipt and choose Listen to summary. If a voice is unavailable, read the transcript.', 'history','Listen to my complaint'],
   [
     'How do I report a problem?',
     'Open Report an Issue, describe what happened in your language and give the location. You can type, dictate or attach a photo. Keep your private receipt.',

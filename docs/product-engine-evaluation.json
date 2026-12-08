@@ -32,8 +32,8 @@
       "emergency_false_positives": [
         "E-008"
       ],
-      "latency_ms_p50": 0.22,
-      "latency_ms_p95": 2.65,
+      "latency_ms_p50": 0.2,
+      "latency_ms_p95": 0.92,
       "estimated_api_cost_usd_per_case": 0,
       "emergency_recall": 0.1429
     },
@@ -242,167 +242,233 @@
         "severity/P1": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "severity/P2": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "severity/P3": {
           "precision": 0.9524,
           "recall": 1.0,
-          "f1": 0.9756
+          "f1": 0.9756,
+          "false_positive_rate": 0.1,
+          "false_negative_rate": 0.0
         },
         "severity/P4": {
           "precision": null,
           "recall": 0.0,
-          "f1": 0.0
+          "f1": 0.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 1.0
         },
         "category/power": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/water": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/road": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/sanitation": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/streetlight": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/anganwadi": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/health": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/education": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/municipal": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/police": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/fire": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/disaster": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/other": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-water-rural": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-water-urban": {
           "precision": null,
           "recall": null,
-          "f1": null
+          "f1": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null
         },
         "routing/TRV-sanitation": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-roads": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-power": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-lighting": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-health": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-schools": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-municipal": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-police": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-fire": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-disaster": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-child-services": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-review": {
           "precision": null,
           "recall": null,
-          "f1": null
+          "f1": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null
         },
         "emergency": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "duplicate": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         }
       },
       "by_language": {
@@ -424,7 +490,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "hinglish": {
@@ -445,7 +513,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "en": {
@@ -466,7 +536,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "awa": {
@@ -487,7 +559,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "bho": {
@@ -508,7 +582,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         }
       },
@@ -529,14 +605,16 @@
       "correct_pairs": 3,
       "incident_link_precision": 1.0,
       "incident_link_recall": 1.0,
-      "latency_ms_p50": 1.63,
-      "latency_ms_p95": 2.45,
+      "latency_ms_p50": 1.66,
+      "latency_ms_p95": 2.42,
       "estimated_api_cost_usd_per_case": 0.0,
       "provider_failures": 0
     },
     "hybrid": {
       "status": "not_run",
-      "reason": "missing_credentials"
+      "reason": "provider_http_429",
+      "model": "gpt-4o-mini",
+      "probe_attempts": 2
     }
   },
   "blind": {
@@ -571,8 +649,8 @@
         "B-006",
         "B-012"
       ],
-      "latency_ms_p50": 0.29,
-      "latency_ms_p95": 1.52,
+      "latency_ms_p50": 0.27,
+      "latency_ms_p95": 1.72,
       "estimated_api_cost_usd_per_case": 0,
       "emergency_recall": 0.0
     },
@@ -781,167 +859,233 @@
         "severity/P1": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "severity/P2": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "severity/P3": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "severity/P4": {
           "precision": null,
           "recall": null,
-          "f1": null
+          "f1": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null
         },
         "category/power": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/water": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/road": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/sanitation": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/streetlight": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/anganwadi": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/health": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/education": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/municipal": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/police": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/fire": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/disaster": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "category/other": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-water-rural": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-water-urban": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-sanitation": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-roads": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-power": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-lighting": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-health": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-schools": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-municipal": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-police": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-fire": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-disaster": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-child-services": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "routing/TRV-review": {
           "precision": null,
           "recall": null,
-          "f1": null
+          "f1": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null
         },
         "emergency": {
           "precision": 1.0,
           "recall": 1.0,
-          "f1": 1.0
+          "f1": 1.0,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": 0.0
         },
         "duplicate": {
           "precision": null,
           "recall": null,
-          "f1": null
+          "f1": null,
+          "false_positive_rate": 0.0,
+          "false_negative_rate": null
         }
       },
       "by_language": {
@@ -963,7 +1107,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "hinglish": {
@@ -984,7 +1130,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "en": {
@@ -1005,7 +1153,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "awa": {
@@ -1026,7 +1176,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         },
         "bho": {
@@ -1047,7 +1199,9 @@
           "emergency_metrics": {
             "precision": 1.0,
             "recall": 1.0,
-            "f1": 1.0
+            "f1": 1.0,
+            "false_positive_rate": 0.0,
+            "false_negative_rate": 0.0
           }
         }
       },
@@ -1068,32 +1222,35 @@
       "correct_pairs": 0,
       "incident_link_precision": null,
       "incident_link_recall": null,
-      "latency_ms_p50": 3.85,
-      "latency_ms_p95": 5.61,
+      "latency_ms_p50": 1.47,
+      "latency_ms_p95": 1.68,
       "estimated_api_cost_usd_per_case": 0.0,
       "provider_failures": 0
     },
     "hybrid": {
       "status": "not_run",
-      "reason": "missing_credentials"
+      "reason": "provider_http_429",
+      "model": "gpt-4o-mini",
+      "probe_attempts": 2
     }
   },
   "workflow_checks": {
     "splitting": {
       "sample": 6,
       "matrix": {
-        "TP": 1,
+        "TP": 2,
         "TN": 3,
         "FP": 0,
-        "FN": 2
+        "FN": 1
       },
       "metrics": {
         "precision": 1.0,
-        "recall": 0.3333,
-        "f1": 0.5
+        "recall": 0.6667,
+        "f1": 0.8,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.3333
       },
       "errors": [
-        "The transformer has fail",
         "Rubbish covers the plaza"
       ]
     },
@@ -1108,7 +1265,9 @@
       "metrics": {
         "precision": 1.0,
         "recall": 0.6667,
-        "f1": 0.8
+        "f1": 0.8,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.3333
       },
       "errors": [
         "I deliberately invented "

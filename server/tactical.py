@@ -20,11 +20,21 @@ class Point(Form):
     lon:float=Field(ge=-180,le=180)
     accuracy_m:float=Field(ge=0,le=100000)
 class Resource(Point):
+    accuracy_m:float|None=Field(default=None,ge=0,le=100000)
+    department_id:str|None=Field(default=None,max_length=80)
+    public_listing:bool=False
+    demonstration:bool=False
     name:str=Field(min_length=2,max_length=100)
     kind:str=Field(min_length=2,max_length=50)
     source:str=Field(max_length=400)
     location_id:str
     verified_until:int
+    address:str|None=Field(default=None,max_length=240)
+    area_served:str|None=Field(default=None,max_length=160)
+    services:list[str]=Field(default_factory=list,max_length=20)
+    verified_phone:str|None=Field(default=None,pattern=r"^[+0-9 ()-]{6,26}$")
+    verified_email:str|None=Field(default=None,pattern=r"^[^\s@:?]+@[^\s@:?]+\.[a-zA-Z]{2,}$")
+    contact_source:str|None=Field(default=None,pattern=r"^https://",max_length=400)
 
 def resources():
     filename=os.getenv("TRIVENI_RESOURCE_DIRECTORY")

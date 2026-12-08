@@ -12,8 +12,9 @@ export interface LiveCase {
   run_info: {fallback: string | null; latency_ms: number; estimated_cost_usd: number | null; model_version: string | null} | null;
 }
 export const api = (import.meta.env.VITE_TRIVENI_API || '/api').replace(/\/$/, '');
-export async function request<T>(path: string, headers: Record<string,string>, body?: unknown): Promise<T> {
+export async function request<T>(path: string, headers: Record<string,string>, body?: unknown,signal?:AbortSignal): Promise<T> {
   const abort=new AbortController(),timeout=window.setTimeout(()=>abort.abort(),30000);
+  const cancel=()=>abort.abort();signal?.addEventListener("abort",cancel,{once:true});if(signal?.aborted)cancel();
   try {
     const response=await fetch(api+path,{
       method:body===undefined?'GET':'POST',headers:{...headers,...(body===undefined?{}:{'Content-Type':'application/json'})},
@@ -28,7 +29,7 @@ export async function request<T>(path: string, headers: Record<string,string>, b
   } catch(error){
     if(abort.signal.aborted||error instanceof TypeError)throw new Error(navigator.onLine?'The service could not be reached. Please retry.':'You are offline. Reconnect to retry.');
     throw error;
-  } finally {window.clearTimeout(timeout);}
+  } finally {window.clearTimeout(timeout);signal?.removeEventListener("abort",cancel);}
 }
 
 export type Ticket = { request_id: string; token: string };
@@ -81,10 +82,10 @@ export function useReceipt(enabled: boolean) {
     if(active.current) setRecord(r);
   }
   return {record, busy, error, ticket,
-    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>, emergency=false,previewTicket?:Ticket) => run(async () => {
+    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>, emergency=false,previewTicket?:Ticket,answers?:{key:string;value:string}[],preferred_language?:string) => run(async () => {
       const t = ticket ?? previewTicket ?? {request_id:crypto.randomUUID(), token:crypto.randomUUID()+crypto.randomUUID()};
       sessionStorage.setItem(ticketKey,JSON.stringify(t)); setTicket(t);
-      const r = await request<LiveCase>('/cases',headersFor(t),{request_id:t.request_id,text,location,location_id,emergency});
+      const r = await request<LiveCase>('/cases',headersFor(t),{request_id:t.request_id,text,location,location_id,emergency,answers,preferred_language});
       remember(t);
       if(active.current) setRecord(r);
       if(attach) await attach(t);

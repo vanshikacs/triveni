@@ -1,3 +1,4 @@
+import StatusAudio from '../components/StatusAudio';
 import ReviewedSplit from './ReviewedSplit';
 import ResponseServices from './ResponseServices';
 import {Communications} from './Communications';
@@ -47,7 +48,7 @@ type Props = {
   record: (kind: string, note: string) => void;
   changes: DemoEvent[];
 };
-export function Timeline({ facts }: { facts: Facts }) {
+export function Timeline({ facts, showCaseLink = false }: { facts: Facts; showCaseLink?: boolean }) {
   const timeline = [
     ...facts.timeline.map((e) => ({
       key: 'e' + e.id,
@@ -68,7 +69,7 @@ export function Timeline({ facts }: { facts: Facts }) {
     <Panel
       title="Operational incident timeline"
       icon={Clock3}
-      aside={<code>{timeline.length} recorded events</code>}
+      aside={<>{showCaseLink && <a href={'#desk/' + facts.case.id}>{facts.case.id}</a>}<code>{timeline.length} recorded events</code></>}
     >
       <ol className="v-timeline event-stream">
         {timeline.map((e) => (
@@ -257,7 +258,8 @@ export function Orchestrator(p: Props) {
                 <p>Verify the report, record the responsible desk and request support where needed.</p>
               </div>
               {token ? (
-                <Assistance cid={r.cases[0]} token={token} location={facts.case.location_id} />
+                <><StatusAudio cid={r.cases[0]} headers={{Authorization:"Bearer "+token}} brief/>
+                <Assistance cid={r.cases[0]} token={token} location={facts.case.location_id} /></>
               ) : (
                 <div className="v-approvals">
                   {['Police patrol & traffic', 'Medical trauma & EMS', 'Municipal work order'].map((s) => (

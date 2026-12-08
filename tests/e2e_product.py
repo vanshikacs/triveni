@@ -44,6 +44,7 @@ def check(url,db,officer,reviewer):
         page.get_by_role("button",name="End consultation").click()
         expect(page.get_by_role("button",name="Join private consultation")).to_be_visible()
         page.goto(url+"/#samman")
+        page.get_by_text("Consented district contributions",exact=True).click()
         expect(page.get_by_text("No public contributions yet.")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors,errors

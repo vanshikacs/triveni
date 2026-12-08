@@ -57,7 +57,7 @@ def check(url,db,officer,reviewer):
         citizen.get_by_role("button",name="Submit feedback").click()
         expect(citizen.get_by_text("feedback confirmed",exact=True)).to_be_visible()
         desk.goto(url+"/#map")
-        expect(desk.get_by_text("No incidents in this selection.",exact=True)).to_be_visible()
+        expect(desk.get_by_text("No mappable incidents for these filters.",exact=True)).to_be_visible()
         desk.goto(url+"/#reports")
         expect(desk.locator("tbody tr")).to_have_count(1)
         expect(desk.locator("tbody")).to_contain_text("Verified",ignore_case=True)

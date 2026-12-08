@@ -67,7 +67,7 @@ class Workspaces(unittest.TestCase):
             while deliver():pass
         notices=self.c.get("/api/officer/notifications",headers=self.headers).json()
         item=next(n for n in notices if n["case_id"]==cid)
-        self.assertEqual(item["state"],"sandbox_delivered")
+        self.assertEqual(item["state"],"awaiting_email_configuration")
         path="/api/officer/notifications/"+str(item["id"])+"/ack"
         self.assertEqual(self.c.post(path,headers=self.headers,json={}).status_code,200)
         self.assertTrue(self.c.get("/api/officer/notifications",headers=self.headers).json()[0]["ack"])

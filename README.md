@@ -1,10 +1,26 @@
 # TRIVENI AI · Team SheCodes
 
+[9 December integration report and 38 release checks](docs/INTEGRATION_RELEASE.md) · [Open the citizen incident and department map](http://localhost:5174/#locations)
+
 ## Open TRIVENI AI
 
 Use the citizen portal to report an issue, follow a receipt, open its map, or exchange messages. Staff sign in to the department overview using the same shell. The guided jury includes a clearly labelled fictional incident workspace. [Citizen portal](http://localhost:5173/#home) · [Department overview](http://localhost:5173/#overview) · [Guided jury](http://localhost:5173/#jury)
 
 Private text, photos, audio replies and authorized voice/video sessions are available under **Messages**. **Assigned Incidents** includes casework and officer corrections. **Performance and Analytics** includes quarterly inspections, AI evaluation and state-level analysis. **Reports and Audit** includes the scoped incident register and audit history.
+
+### Incident Map
+
+Citizens and staff share **Incidents**, **Heatmap** and **Departments**. Citizens can select a receipt or browse approximate civic areas. A public area needs three distinct routine incidents after filtering. Staff see incidents within their casework permissions. Submitted repairs move to history while awaiting confirmation. Reopening restores them to the active view.
+
+On the staff **Overview**, select a map incident to see its operational timeline. **Open full incident map** carries that case into the dedicated map. The department directory is also available to desks with an empty incident queue.
+
+Select an incident to see the listed offices of its primary and acknowledged supporting desks. Each distance is measured from the reported pin to an office for that desk in the same LGD area. An office listed in discovery can be nearby without having a case assignment. For discovery, choose a map pin or allow **My location** to sort the list. Fictional offices carry exercise labels. The bundled public directory starts with the SGPGIMS patient registration location in Lucknow. [Office source and contact provenance](data/public_offices.json)
+
+The heatmap uses distinct incidents, linked complaint volume or severity weights. Sliders affect the display. Hotspot counts, lifecycle and dates come from the case database. Staff can open the existing quarterly inspections view from the hotspot panel. Dates follow the Uttar Pradesh calendar.
+
+The map requests attributed tiles for the current viewport. Public OSM tiles have best-effort availability. Configure an appropriate tile service with `VITE_OSM_TILE_URL` for larger deployments. The list, office details and distances also work when tiles are unavailable. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+
+Run `python tests/e2e_geography.py` after building the frontend to exercise both map roles against a temporary database. Set `TRIVENI_TEST_BROWSER` to the installed Playwright browser channel if needed. Browser checks intercept tile requests locally.
 
 Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
 
@@ -14,7 +30,7 @@ Run the combined application locally on port 8000. The homepage opens citizen in
 | [Architecture](ARCHITECTURE.md) | Case ownership, safety, routing, evidence, rooms, persistence and cost |
 | [AI evaluation](AI_EVALUATION.md) | Endpoint results, multilingual errors, latency and reproducibility |
 | [Security](SECURITY.md) | Roles, private receipts, cryptographic boundaries and deployment controls |
-| [Jury guide](JURY_DEMO.md) | Five isolated interactive exercises, public outcomes and pilot proposition |
+| [Jury guide](JURY_DEMO.md) | Four-minute recording, populated fictional rankings and local Hindi/English speech |
 
 **Every voice matters. Every incident finds its way.**
 
@@ -26,6 +42,8 @@ It demonstrates one idea: **many fragmented citizen complaints → one proposed 
 > The sample catalog and walkthrough contain synthetic reports. Citizen submissions and staff decisions in the Phase 2 workflow are persisted in the backend. Department mappings and SLAs are demonstration policies. Only a caller using 112 can initiate an official emergency call through this interface.
 
 ## Run the operational MVP
+
+The [jury release report](docs/JURY_RELEASE_REVIEW.md) includes the screenshot comparison, current regression counts, evaluation limits and deployment status. Open the [populated jury workspace](http://localhost:5174/#samman) after starting the [recording launcher](JURY_DEMO.md).
 
 The [premium release review](docs/PREMIUM_RELEASE_REVIEW.md) records the regional intake, rankings, regression results and Railway release decision. The [local workflow review](docs/LOCAL_WORKFLOW_REVIEW.md) covers the citizen-to-department journey, acceptance results, evaluation misses and integration settings.
 

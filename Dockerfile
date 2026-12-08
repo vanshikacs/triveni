@@ -8,6 +8,7 @@ COPY public public
 COPY data data
 COPY docs/product-engine-evaluation.json docs/product-engine-evaluation.json
 COPY scripts/worker-template.js scripts/worker-template.js
+ARG VITE_OSM_TILE_URL
 RUN npm run build
 
 FROM python:3.13-slim

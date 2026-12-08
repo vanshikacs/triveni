@@ -30,7 +30,7 @@ def closed(db,rows,cycle):
         d=json.loads(row["current"] or "{}")
         if not db.execute("SELECT 1 FROM case_feedback WHERE case_id=? AND incident_id=? AND cycle=? AND outcome='confirmed'",
                           (row["id"],row["incident_id"],cycle)).fetchone():continue
-        integrity=db.execute("SELECT state FROM verification_reviews WHERE case_id=? ORDER BY id DESC LIMIT 1",(row["id"],)).fetchone()
+        integrity=db.execute("SELECT state FROM verification_reviews WHERE case_id=? AND state IN ('genuine','confirmed_bogus') ORDER BY id DESC LIMIT 1",(row["id"],)).fetchone()
         if integrity and integrity[0] not in {"genuine"}:continue
         # No points for collecting emergency evidence. A safe, remote confirmation can qualify.
         if row["safety"]=="[]" and d.get("urgency")!="P1" and row["reviewed"]:
@@ -120,7 +120,7 @@ def rate_contribution(cid:str,body:QualityReview,authorization:str=Header(defaul
     with connection(True) as db:
         row=row_for(db,cid);iid=row["incident_id"];w=work(db,iid)
         vote=db.execute("SELECT outcome FROM case_feedback WHERE case_id=? AND incident_id=? AND cycle=?",(cid,iid,w["cycle"])).fetchone()
-        integrity=db.execute("SELECT state FROM verification_reviews WHERE case_id=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
+        integrity=db.execute("SELECT state FROM verification_reviews WHERE case_id=? AND state IN ('genuine','confirmed_bogus') ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
         if w["status"]!="verified" or not vote or vote[0]!="confirmed" or row["safety"]!="[]" or any(json.loads(row[k] or "{}").get("urgency")=="P1" for k in ("original","current")) or integrity and integrity[0]!="genuine":
             raise HTTPException(422,"Review requires a confirmed civic outcome and settled integrity status.")
         if body.cycle!=w["cycle"]:raise HTTPException(409,"Refresh the repair cycle.")

@@ -1,37 +1,42 @@
+import {useCaseDirectory} from '../lib/caseDirectory';
+import {human} from '../lib/workflow';
 import Preferences from './Preferences';
 import { useEffect, useState } from 'react';
-import { ArrowDownToLine, ArrowRight, ArrowUpRight, BadgeCheck, Camera, ChevronRight, CircleHelp, FileSearch, Headphones, Landmark, MapPin, Mic, PencilLine, PhoneCall, ShieldCheck, Siren, UserRound } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, ArrowUpRight, BadgeCheck, CircleHelp, FileSearch, Headphones, Landmark, MapPin, PencilLine, PhoneCall, ShieldCheck, UserRound } from 'lucide-react';
 import CitizenAccount from './CitizenAccount';
-import { requestVoiceEntry, useInterface, words } from '../lib/interface';
-import { pathFor, receipts, startNewIntake } from '../lib/live';
+import { useInterface, words } from '../lib/interface';
+import { headersFor, pathFor, receipts, request, startNewIntake } from '../lib/live';
 
 export function CitizenHome(){
   const {locale}=useInterface(); const t=(en:string,hi:string)=>words(locale,en,hi);
-  const saved=receipts();
+  const {rows,busy,error}=useCaseDirectory();
+  const [points,setPoints]=useState<number|null>(null),[unread,setUnread]=useState<number|null>(null);
+  useEffect(()=>{let active=true;
+    async function load(){
+      try{const counts=await Promise.all(receipts().map(async t=>(await request<{unread:Record<string,number>}>(pathFor(t)+'/communications',headersFor(t))).unread.official));if(active)setUnread(counts.reduce((a,b)=>a+b,0));}catch{if(active)setUnread(null);}
+      const token=sessionStorage.getItem('triveni-citizen-session');
+      if(token)try{const result=await request<{points:number}>('/citizen/contributions',{Authorization:'Bearer '+token});if(active)setPoints(result.points);}catch{if(active)setPoints(null);}
+    }void load();window.addEventListener('focus',load);return()=>{active=false;window.removeEventListener('focus',load);};},[]);
+  const owned=rows.filter(r=>receipts().some(t=>pathFor(t)==='/cases/'+r.id)), latest=[...owned].sort((a,b)=>(b.received||0)-(a.received||0))[0];
   return <div className="citizen-page">
     <div className="page-title citizen-heading"><div>
       <h1>{t('Citizen dashboard','नागरिक डैशबोर्ड')}</h1></div><span className="place-tag"><MapPin size={15}/>{t('Uttar Pradesh','उत्तर प्रदेश')}</span></div>
     <section className="citizen-hero">
       <img src={import.meta.env.BASE_URL+'lucknow.webp'} alt="" width="960" height="719" fetchPriority="high" />
       <div className="hero-content"><div className="hero-label"><Landmark size={17}/>{t('Citizen services · Uttar Pradesh','नागरिक सेवाएँ · उत्तर प्रदेश')}</div>
-      <h2 lang="hi">आपकी आवाज़,<br/>हमारा प्रयास</h2><p>{t('Tell us what happened in your own language.','अपनी भाषा में बताइए, क्या हुआ।')}</p>
-      <a href="#report/voice" className="voice-link" onClick={requestVoiceEntry}><Mic size={22}/>{t('Speak to TRIVENI','त्रिवेणी से बोलें')}<ArrowRight size={19}/></a></div>
+      <h2 lang="hi">आपकी आवाज़,<br/>हमारा प्रयास</h2><p>{t('Report a problem in your own language. TRIVENI AI helps it reach the right department.','अपनी भाषा में समस्या बताएं। त्रिवेणी एआई इसे सही विभाग तक पहुँचाने में मदद करता है।')}</p>
+      <a href="#report" className="voice-link" onClick={startNewIntake}><PencilLine size={22}/>{t('Report an Issue','समस्या दर्ज करें')}<ArrowRight size={19}/></a></div>
       <span className="photo-caption"><MapPin size={13}/>{t('Rumi Darwaza, Lucknow','रूमी दरवाज़ा, लखनऊ')}</span>
     </section>
-    <div className="intake-shortcuts">
-      <a href="#report/text"><span className="service-icon"><PencilLine/></span><span><strong>{t('Type issue','समस्या लिखें')}</strong><small>{t('Write a complaint','लिखकर शिकायत दर्ज करें')}</small></span><ChevronRight/></a>
-      <a href="#report/photo"><span className="service-icon"><Camera/></span><span><strong>{t('Upload photo','फ़ोटो जोड़ें')}</strong><small>{t('Attach evidence to a report','शिकायत के साथ साक्ष्य दें')}</small></span><ChevronRight/></a>
-    </div>
-    <h2 className="section-title">{t('Quick access','त्वरित सेवाएँ')}</h2><div className="quick-grid">
-      <a href="tel:112" className="service-card emergency-card"><div className="card-top"><span className="service-icon"><Siren/></span><span className="number-pill"><PhoneCall size={13}/>112</span></div><h3>{t('Emergency assistance','आपातकालीन सहायता')}</h3><p>{t('Immediate danger? Contact 112.','तत्काल खतरा है? 112 पर कॉल करें।')}</p><span className="card-link">{t('Call emergency services','आपातकालीन कॉल करें')} <ArrowUpRight size={16}/></span></a>
-      <a href="#history" className="service-card"><div className="card-top"><span className="service-icon"><FileSearch/></span><ArrowUpRight size={18}/></div><h3>{t('Track your complaint','शिकायत की स्थिति')}</h3><p>{t('View progress and department updates.','प्रगति और विभाग की जानकारी देखें।')}</p><span className="card-link">{t('Open tracking','स्थिति देखें')} <ArrowRight size={16}/></span></a>
-      <a href="#samman" className="service-card honour-card"><div className="card-top"><span className="service-icon"><BadgeCheck/></span><ArrowUpRight size={18}/></div><h3>{t('Jan Samman','जन सम्मान')}</h3><p>{t('See your verified civic contributions.','अपने सत्यापित नागरिक योगदान देखें।')}</p><span className="card-link">{t('View contributions','योगदान देखें')} <ArrowRight size={16}/></span></a>
-    </div>
-    <div className="intake-shortcuts"><a href="#report/emergency" onClick={startNewIntake}><Siren/><span>{t('Report an emergency · RELAY','आपात रिपोर्ट और RELAY संवाद')}</span><ChevronRight/></a>
-    <a href="#jury"><Landmark/><span>{t('Explore TRIVENI AI — Jury Demonstration','त्रिवेणी एआई का जूरी प्रदर्शन')}</span><ChevronRight/></a></div>
-    <div className="intake-shortcuts"><a href="#locations"><ShieldCheck/><span><strong>Incident Map</strong><small>{t('View locations shared with your complaints','अपनी शिकायतों के स्थान देखें')}</small></span><ChevronRight/></a><a href="#janvaani"><Headphones/><span><strong>JanVaani</strong><small>{t('Telephone, WhatsApp and audio assistance','फ़ोन, व्हाट्सऐप और ऑडियो सहायता')}</small></span><ChevronRight/></a></div>
-    <a href="#impact" className="quiet-btn">{t('Impact, public updates and pilot roadmap','प्रभाव, जन अपडेट और पायलट योजना')}</a>
-    {!!saved.length&&<section className="panel p-4"><h2>{t('Latest saved receipt','नवीनतम रसीद')}</h2><a className="break-all underline" href="#history">{pathFor(saved[0]).slice(7)}</a></section>}
+    <div className="quick-grid">{[
+      ['history',t('Track my complaints','शिकायत की स्थिति'),FileSearch],['locations',t('View incident map','घटना मानचित्र'),MapPin],
+      ['messages',t('View messages','संदेश देखें'),Headphones],['samman',t('Jan Samman','जन सम्मान'),BadgeCheck]
+    ].map(([id,label,Icon])=>{const ActionIcon=Icon as typeof FileSearch;return <a className="service-card" href={'#'+id} key={String(id)}><ActionIcon/><strong>{String(label)}</strong></a>;})}</div>
+    <a className="quiet-btn" href="tel:112"><PhoneCall size={16}/>{t('Immediate danger? Call 112','तत्काल खतरा? 112 पर कॉल करें')}</a>
+    <section className="panel p-4"><h2>{t('My overview','मेरा विवरण')}</h2>{busy?<p>Loading your receipts…</p>:error?<p role="alert">Some receipt updates could not be loaded.</p>:<>
+      <div className="metric-grid">{[['Active complaints',owned.filter(r=>!['verified','confirmed','rejected'].includes(r.status)).length],['Resolved complaints',owned.filter(r=>['verified','confirmed'].includes(r.status)).length],['Unread department messages',unread??'—'],['Recognition points',points??'—']].map(([k,v])=><article key={k}><strong>{v}</strong><span>{k}</span></article>)}</div>
+      {latest?<p>Latest complaint · <a href={'#history/'+latest.id}>{human(latest.title)} · {human(latest.status)}</a></p>:<p>Your first complaint and its updates will appear here.</p>}</>}</section>
+    <a className="quiet-btn" href="#jury">Jury demonstration</a>
     <div className="assist-line"><Headphones size={19}/><span>{t('Grievance assistance','शिकायत सहायता')}</span><a href="tel:1076">1076</a><a href="https://jansunwai.up.nic.in/" rel="noreferrer">Jansunwai <ArrowUpRight size={14}/></a></div>
   </div>;
 }

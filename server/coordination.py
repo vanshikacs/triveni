@@ -47,6 +47,7 @@ def record(db,row,actor,action,note,previous=None,decision=None):
 
 
 class Assistance(Form):
+    required:bool=False
     department:str=Field(max_length=80)
     reason:str=Field(min_length=5,max_length=300)
 
@@ -60,13 +61,22 @@ def request_help(cid:str,body:Assistance,authorization:str=AUTH):
         if not desk or not any(body.department in desks(c,row["location_id"]) for c in desk["issue_categories"]):
             raise HTTPException(422,"Choose an eligible supporting desk for this verified area.")
         existing=db.execute("SELECT * FROM assistance WHERE incident_id=? AND department=?",(row["incident_id"],body.department)).fetchone()
+        if body.required:
+            from .operations import work
+            if work(db,row["incident_id"])["status"] in {"verified","rejected","awaiting_feedback"}:
+                raise HTTPException(409,"Reopen the case before adding required work.")
         if existing and existing["state"]!="declined":
+            if body.required and db.execute("INSERT OR IGNORE INTO required_assistance(request_id,due) VALUES(?,?)",(existing["id"],time.time()+desk["demo_first_review_hours"]*3600 if desk["demo_first_review_hours"] is not None else None)).rowcount:
+                record(db,row,actor,"support_work_required",body.reason,decision=body.department)
             return {"id":existing["id"],"state":existing["state"]}
         rid=existing["id"] if existing else uuid4().hex
         now=time.time()
         db.execute("""INSERT INTO assistance VALUES(?,?,?,?,'requested',?,?,?) ON CONFLICT(incident_id,department)
                       DO UPDATE SET state='requested',reason=excluded.reason,updated=excluded.updated,case_id=excluded.case_id""",
                    (rid,row["incident_id"],cid,body.department,body.reason,now,now))
+        if body.required:
+            hours=desk["demo_first_review_hours"]
+            db.execute("INSERT OR REPLACE INTO required_assistance(request_id,due) VALUES(?,?)",(rid,now+hours*3600 if hours is not None else None))
         record(db,row,actor,"assistance_requested",body.reason,decision={"department":body.department,"state":"requested"})
         return {"id":rid,"state":"requested"}
 
@@ -82,7 +92,8 @@ def assistance_queue(authorization:str=AUTH):
                 continue
             mine=actor.startswith("desk/") and actor.split("/")[1]==help_row["department"] and area_ok(actor,row)
             if mine or allowed(actor,row):
-                out.append({**dict(help_row),"can_respond":mine,"location_id":row["location_id"]})
+                requirement=db.execute("SELECT due,state FROM required_assistance WHERE request_id=?",(help_row["id"],)).fetchone()
+                out.append({**dict(help_row),"requirement":dict(requirement) if requirement else None,"can_respond":mine,"location_id":row["location_id"]})
         return out
 
 
@@ -263,3 +274,24 @@ def brief(cid:str,rid:str,authorization:str=AUTH,x_case_token:str=TOKEN,x_room_t
         return {"incident_id":row["incident_id"],"location":row["location_label"] or row["location_id"],"urgency":d.get("urgency"),
                 "summary":d.get("summary"),"summary_source":"rules" if json.loads(row["run_info"] or "{}").get("fallback") else "assessment",
                 "signals":signals,"messages":msgs,"facts":facts,"participants":participants,"missing":d.get("missing_information",[])}
+
+class FinishSupport(Form):
+    exception:bool=False
+    reason:str=Field(min_length=6,max_length=300)
+
+@router.post("/officer/assistance/{rid}/finish")
+def finish_support(rid:str,body:FinishSupport,authorization:str=AUTH):
+    actor=staff(authorization,reviewer=body.exception)
+    with connection(True) as db:
+        item=db.execute("SELECT * FROM assistance WHERE id=?",(rid,)).fetchone()
+        if not item:raise HTTPException(404,"Unknown work item.")
+        row=row_for(db,item["case_id"])
+        if row["incident_id"]!=item["incident_id"]:raise HTTPException(409,"The incident relationship has changed.")
+        if body.exception:scoped(actor,row)
+        elif not (area_ok(actor,row) and actor.startswith("desk/") and actor.split("/")[1]==item["department"] and item["state"]=="acknowledged"):
+            raise HTTPException(403,"An acknowledged supporting desk must record its own completion.")
+        state="waived" if body.exception else "completed"
+        if not db.execute("UPDATE required_assistance SET state=? WHERE request_id=? AND state='open'",(state,rid)).rowcount:
+            raise HTTPException(409,"Required work is already closed or unavailable.")
+        record(db,row,actor,"support_work_closed",body.reason,decision={"department":item["department"],"state":state})
+        return {"state":state}

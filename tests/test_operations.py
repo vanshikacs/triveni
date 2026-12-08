@@ -292,6 +292,11 @@ class Operations(unittest.TestCase):
                        ((DESKS["TRV-water-urban"]["demo_first_review_hours"]+1)*3600,cid))
         row=self.get("/officer/incidents",self.desk)[0]
         self.assertTrue(row["overdue"])
+        from server.notifications import reminders
+        for _ in range(2):reminders()
+        notifications=self.get("/officer/notifications",self.desk)
+        self.assertEqual(len([n for n in notifications if n["case_id"]==cid and n["event"]=="overdue_review"]),1)
+        self.assertIn("overdue_review",[n["event"] for n in self.get(path+"/notices",owner)["items"]])
         self.assertEqual(self.get("/state",self.admin)["overdue"],1)
         self.assertEqual(self.get("/officer/audit?q=O%27Brien",self.admin),[])
         self.assertIn("<west gate>",self.get(path+"/timeline",owner)["original_text"])

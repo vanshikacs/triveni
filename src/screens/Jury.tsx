@@ -22,6 +22,7 @@ export default function Jury(){
   async function start(s:string){const result=await request<View&{token:string}>('/jury/start',{},{scenario:s});sessionStorage.setItem('triveni-jury',result.token);setV(result);setKey(result.token);}
   return <section className="citizen-page ops"><h1>{t('Explore TRIVENI AI — Jury Demonstration','त्रिवेणी एआई का जूरी प्रदर्शन')}</h1><a className="quiet-btn" href="#exercise/overview">Explore the fictional department workspace →</a>
     <p>{t('Fictional records in a private sandbox. Each step runs an internal case action.','निजी अभ्यास क्षेत्र में काल्पनिक रिकॉर्ड। हर चरण एक आंतरिक कार्रवाई चलाता है।')}</p>
+    {(['localhost','127.0.0.1'].includes(location.hostname)&&['8000','5173'].includes(location.port))&&<a className="primary-link" href="http://localhost:5174/#samman">Open populated jury workspace</a>}
     {!v?<div className="quick-grid">{routes.map(r=><button className="service-card" key={r[0]} disabled={task.busy} onClick={()=>void task.run(()=>start(r[0]))}>{t(r[1],r[2])}</button>)}</div>:
     <article className="service-card space-y-3"><h2>{selected&&t(selected[1],selected[2])}</h2><p>{v.step} / {v.total}</p>
       <p>{v.cases} {t('complaints','शिकायतें')} · {v.incidents} {t('incidents','घटनाएँ')}</p>

@@ -101,7 +101,7 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
       {href && (
         <>
           <audio controls src={href} />
-          {onAttach?<button type="button" className="quiet-btn" onClick={()=>clip&&onAttach(clip)}>Attach recording</button>:<>
+          {onAttach&&<button type="button" className="quiet-btn" onClick={()=>clip&&onAttach(clip)}>Attach recording</button>}{onText&&<>
           <label>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Send
             this clip to the configured transcription provider.
@@ -122,6 +122,8 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
 }
 type Reply = { reply: string; state: string; case_id: string | null };
 export default function JanVaani() {
+  const [providerMode,setProviderMode]=useState('checking');
+  useEffect(()=>{let active=true;request<{mode:string}>('/janvaani/twilio/status',{}).then(x=>active&&setProviderMode(x.mode)).catch(()=>active&&setProviderMode('unavailable'));return()=>{active=false;};},[]);
   const [channel, setChannel] = useState<'telephone' | 'whatsapp'>('telephone'),
     [msg, setMsg] = useState(''),
     [reply, setReply] = useState<Reply | null>(null);
@@ -156,7 +158,7 @@ export default function JanVaani() {
         Citizen services
       </div>
       <h1>JanVaani</h1>
-      <p>Report by voice, telephone or WhatsApp.</p>
+      <p>Report by voice, telephone or WhatsApp.</p><p>Twilio WhatsApp · {providerMode}. {providerMode==='sandbox'?'Available to joined test participants.':providerMode==='production'?'Send UPDATES ON in your own conversation to receive case notices. Send STOP to opt out.':'The channel exercise below uses fictional messages.'}</p>
       <a href="tel:112" className="quiet-btn">
         <Phone size={15} />
         Immediate danger? Call 112

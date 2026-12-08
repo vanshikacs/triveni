@@ -81,7 +81,7 @@ def check(url,db,officer,reviewer):
         page.get_by_role("button",name="Notifications",exact=True).click()
         expect(page.get_by_role("dialog")).to_contain_text(cid)
         page.get_by_role("button",name="Acknowledge",exact=True).first.click()
-        expect(page.get_by_role("button",name="Acknowledged",exact=True).first).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("Acknowledged",exact=True).first).to_be_visible()
         page.goto(url+"/#reports")
         with page.expect_download() as captured:
             page.get_by_role("button",name="Export JSON").click()

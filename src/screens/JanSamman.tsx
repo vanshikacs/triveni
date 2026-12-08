@@ -29,32 +29,10 @@ function Contributions() {
   }
   return (
     <>
-      {token ? (
-        <RecognitionRank token={token} />
-      ) : (
-        <section className="service-card">
-          <h2>My contributions</h2>
-          <p>
-            Sign in and link your receipts to see verified reports, points, achievements and private rankings
-            across devices.
-          </p>
-          <a className="quiet-btn" href="#profile">
-            My Profile
-          </a>
-        </section>
-      )}
-      <details className="service-card">
-        <summary>How recognition works</summary>
-        <p>
-          A reviewed civic report and confirmed repair, helpful resolution feedback, or approved evidence can
-          earn points. Credit is counted once per account, incident and activity. Reopened repairs become
-          eligible again after verification. Only share information you already have from a safe place.
-          Recognition is a prototype acknowledgement.
-        </p>
-      </details>
+      <RecognitionRank token={token || ''} />
       {!!items.length && (
-        <section className="panel p-4">
-          <h2>My contribution history</h2>
+        <details className="panel p-4">
+          <summary>Receipt certificates</summary>
           <Button disabled={task.busy} onClick={() => void task.run(contributionsInWallet)}>
             Check verified contributions
           </Button>
@@ -74,10 +52,10 @@ function Contributions() {
               )}
             </>
           )}
-        </section>
+        </details>
       )}
-      <section className="service-card">
-        <h2>Consented district contributions</h2>
+      <details className="recognition-more">
+        <summary>Consented district contributions</summary>
         {honours === null ? (
           task.busy ? (
             <p>Checking public counts…</p>
@@ -91,7 +69,7 @@ function Contributions() {
         ) : (
           <p>No public contributions yet.</p>
         )}
-      </section>
+      </details>
       {task.error && (
         <p role="alert">
           {task.error} <button onClick={loadCounts}>Refresh public counts</button>
@@ -104,11 +82,6 @@ export default function JanSamman({ section }: { section?: string }) {
   const tab = section === 'departments' || section === 'citizens' ? section : 'contributions';
   return (
     <section className="citizen-page workspace-page">
-      <h1>Jan Samman — Your Contribution. Your Recognition.</h1>
-      <p>
-        Every useful report helps improve Uttar Pradesh. Earn recognition through verified civic contributions
-        and responsible participation.
-      </p>
       <nav className="context-tabs" aria-label="Recognition sections">
         {[
           ['contributions', 'My Contributions'],
@@ -120,6 +93,11 @@ export default function JanSamman({ section }: { section?: string }) {
           </a>
         ))}
       </nav>
+      {['localhost', '127.0.0.1'].includes(location.hostname) && ['8000', '5173'].includes(location.port) && (
+        <a className="showcase-link" href="http://localhost:5174/#samman">
+          Explore populated fictional rankings ↗
+        </a>
+      )}
       {tab === 'departments' ? <Performance /> : tab === 'citizens' ? <CitizenRankings /> : <Contributions />}
     </section>
   );

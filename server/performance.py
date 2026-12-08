@@ -11,7 +11,7 @@ from .score_policy import DEPARTMENT,weights,period
 
 router=APIRouter(prefix="/api")
 MINIMUM=5
-CIVIC={"water","power","streetlight","sanitation","road","municipal","school","anganwadi"}
+CIVIC={"water","power","streetlight","sanitation","road","municipal","education","anganwadi"}
 
 def ancestors(key):
     result=set()
@@ -73,7 +73,7 @@ def scorecards(category:str="",district:str="",administration:str="",area:str=""
                 workload_band="5–9" if n<10 else "10–24" if n<25 else "25–49" if n<50 else "50+",reopened=reopens,repeat_incidents=sum(max(0,r["cycle"]-1) for r in rows),backlog=sum(r["status"] not in {"verified","rejected"} for r in rows),
                 timely_updates_percent=round(100*timely/due) if due>=MINIMUM else None,score=None))
         def cohort(r):
-            return (r["category"],r["severity"],r["complexity"],r["area_kind"],r["workload_band"])
+            return (r["district"] or r["location_id"],r["category"],r["severity"],r["complexity"],r["area_kind"],r["workload_band"])
         cohorts=defaultdict(list)
         for item in published:cohorts[cohort(item)].append(item)
         for peers in cohorts.values():
