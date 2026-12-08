@@ -1,6 +1,6 @@
 {
   "engine_files_sha256": {
-    "intelligence.py": "83645325c3e588cf39d1898d90cf487b8c1f20a10e2ac2988964e0bc79bf7e77",
+    "intelligence.py": "90b9961547b4b1514b0008d809048866d6e83d4615d0c548b00c7a69a9ff070e",
     "model.py": "70ccfc13900395937c4595da9d370f7c0551669fb05e44afb8682cf8714b6833"
   },
   "regression": {
@@ -32,12 +32,188 @@
       "emergency_false_positives": [
         "E-008"
       ],
-      "latency_ms_p50": 0.36,
-      "latency_ms_p95": 0.85,
+      "latency_ms_p50": 0.19,
+      "latency_ms_p95": 1.17,
       "estimated_api_cost_usd_per_case": 0,
       "emergency_recall": 0.1429
     },
     "deterministic": {
+      "matrices": {
+        "category/power": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/water": {
+          "TP": 3,
+          "TN": 27,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/road": {
+          "TP": 1,
+          "TN": 29,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/sanitation": {
+          "TP": 5,
+          "TN": 25,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/streetlight": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/anganwadi": {
+          "TP": 1,
+          "TN": 29,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/health": {
+          "TP": 3,
+          "TN": 27,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/education": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/municipal": {
+          "TP": 1,
+          "TN": 29,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/police": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/fire": {
+          "TP": 3,
+          "TN": 27,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/disaster": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/other": {
+          "TP": 3,
+          "TN": 27,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-water-rural": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-water-urban": {
+          "TP": 0,
+          "TN": 30,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-sanitation": {
+          "TP": 5,
+          "TN": 25,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-roads": {
+          "TP": 1,
+          "TN": 29,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-power": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-lighting": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-health": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-schools": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-municipal": {
+          "TP": 1,
+          "TN": 29,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-police": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-fire": {
+          "TP": 3,
+          "TN": 27,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-disaster": {
+          "TP": 2,
+          "TN": 28,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-child-services": {
+          "TP": 1,
+          "TN": 29,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-review": {
+          "TP": 0,
+          "TN": 30,
+          "FP": 0,
+          "FN": 0
+        },
+        "emergency": {
+          "TP": 7,
+          "TN": 23,
+          "FP": 0,
+          "FN": 0
+        },
+        "duplicate": {
+          "TP": 3,
+          "TN": 432,
+          "FP": 0,
+          "FN": 0
+        }
+      },
       "cases": 30,
       "classification_correct": 30,
       "classification_accuracy": 1.0,
@@ -55,8 +231,8 @@
       "correct_pairs": 3,
       "incident_link_precision": 1.0,
       "incident_link_recall": 1.0,
-      "latency_ms_p50": 1.86,
-      "latency_ms_p95": 3.57,
+      "latency_ms_p50": 1.8,
+      "latency_ms_p95": 3.08,
       "estimated_api_cost_usd_per_case": 0.0,
       "provider_failures": 0
     },
@@ -97,12 +273,188 @@
         "B-006",
         "B-012"
       ],
-      "latency_ms_p50": 0.54,
-      "latency_ms_p95": 1.72,
+      "latency_ms_p50": 0.28,
+      "latency_ms_p95": 1.87,
       "estimated_api_cost_usd_per_case": 0,
       "emergency_recall": 0.0
     },
     "deterministic": {
+      "matrices": {
+        "category/power": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/water": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/road": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/sanitation": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/streetlight": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/anganwadi": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/health": {
+          "TP": 3,
+          "TN": 17,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/education": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/municipal": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/police": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/fire": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/disaster": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "category/other": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-water-rural": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-water-urban": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-sanitation": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-roads": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-power": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-lighting": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-health": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-schools": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-municipal": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-police": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-fire": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-disaster": {
+          "TP": 2,
+          "TN": 18,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-child-services": {
+          "TP": 1,
+          "TN": 19,
+          "FP": 0,
+          "FN": 0
+        },
+        "routing/TRV-review": {
+          "TP": 0,
+          "TN": 20,
+          "FP": 0,
+          "FN": 0
+        },
+        "emergency": {
+          "TP": 8,
+          "TN": 12,
+          "FP": 0,
+          "FN": 0
+        },
+        "duplicate": {
+          "TP": 0,
+          "TN": 190,
+          "FP": 0,
+          "FN": 0
+        }
+      },
       "cases": 20,
       "classification_correct": 20,
       "classification_accuracy": 1.0,
@@ -120,14 +472,41 @@
       "correct_pairs": 0,
       "incident_link_precision": null,
       "incident_link_recall": null,
-      "latency_ms_p50": 2.18,
-      "latency_ms_p95": 2.67,
+      "latency_ms_p50": 1.6,
+      "latency_ms_p95": 2.27,
       "estimated_api_cost_usd_per_case": 0.0,
       "provider_failures": 0
     },
     "hybrid": {
       "status": "not_run",
       "reason": "missing_credentials"
+    }
+  },
+  "workflow_checks": {
+    "splitting": {
+      "sample": 6,
+      "matrix": {
+        "TP": 1,
+        "TN": 3,
+        "FP": 0,
+        "FN": 2
+      },
+      "errors": [
+        "The transformer has fail",
+        "Rubbish covers the plaza"
+      ]
+    },
+    "integrity": {
+      "sample": 6,
+      "matrix": {
+        "TP": 2,
+        "TN": 3,
+        "FP": 0,
+        "FN": 1
+      },
+      "errors": [
+        "I deliberately invented "
+      ]
     }
   }
 }

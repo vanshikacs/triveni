@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 export interface Decision {
   category: string; urgency: string; suggested_department: string | null; summary?: string; clarification_question?:string | null;
+  reported_position?:{lat:number;lon:number;accuracy_m:number|null}|null;
   emergency_indicators?: string[]; missing_information?: string[]; uncertainty?: string[]; evidence?: string[];
 }
 export interface LiveCase {

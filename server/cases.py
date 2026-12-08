@@ -89,6 +89,8 @@ def initialize():
         db.executescript((Path(__file__).parent/"migrations/003_operations.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/005_coordination.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/006_governance.sql").read_text(encoding="utf8"))
+        db.executescript((Path(__file__).parent/"migrations/007_workflow.sql").read_text(encoding="utf8"))
+        db.executescript((Path(__file__).parent/"migrations/008_experience.sql").read_text(encoding="utf8"))
 
 
 def dump(value):
@@ -208,7 +210,7 @@ def staff(header, *, reviewer=False):
     if profile(actor) in {"auditor","district_administrator"} and request_method.get() not in {"GET","HEAD"} and not export:
         raise HTTPException(403,"This account has read-only access.")
     if profile(actor).endswith("_responder") and request_method.get()=="POST" and not any(
-            p in request_path.get() for p in ("/relay/","/assistance/","/interpret","/position")):
+            p in request_path.get() for p in ("/relay/","/assistance/","/interpret","/position","/communications")):
         raise HTTPException(403,"Responder access is limited to invited consultations and handovers.")
     return actor
 
@@ -457,6 +459,17 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
         if candidates:
             audit(db,cid,"links_proposed","rules", candidates=candidates,rule_version=VERSION,
                   decision=[v["incident_id"] for v in candidates],reason="Shared asset, marker, area and landmark within the time window.")
+        if "road_collision" in json.loads(effective)["emergency_indicators"]:
+            from .coordination import record
+            primary=json.loads(effective)["suggested_department"]
+            for cat in ("health","police"):
+                for desk in desks(cat,current["location_id"]):
+                    if not primary or desk==primary:continue
+                    reason="Internal accident assistance review requested."
+                    now=time.time()
+                    if db.execute("INSERT OR IGNORE INTO assistance VALUES(?,?,?,?,'requested',?,?,?)",
+                                  (secrets.token_hex(16),current["incident_id"],cid,desk,reason,now,now)).rowcount:
+                        record(db,current,"rules","assistance_requested",reason,decision={"department":desk,"state":"requested"})
         from .tickets import split_independent
         split_independent(db,row_for(db,cid))
         return present(row_for(db,cid))

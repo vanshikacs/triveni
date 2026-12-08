@@ -184,8 +184,8 @@ def impact():
         for item in scores:
             peers=[r["score"] for r in scores if r["category"]==item["category"] and r["district"]==item["district"] and r["score"] is not None]
             item["rank"]=1+sum(v>item["score"] for v in peers) if item["score"] is not None and len(peers)>1 else None
-        monthly=db.execute("""SELECT strftime('%Y-%m',approved,'unixepoch') month,count(*) n FROM case_recognition
+        monthly=db.execute("""SELECT strftime('%Y-%m',approved,'unixepoch') month,count(*) n FROM eligible_case_recognition
                                WHERE public=1 GROUP BY month ORDER BY month DESC LIMIT 12""").fetchall()
         return {"civic_incidents":len(rows),"verified_repairs":sum(r["status"]=="verified" for r in rows),
                 "scorecards":scores,"minimum_sample":5,"monthly_contributions":[dict(r) for r in monthly],
-                "consented_contributions":db.execute("SELECT count(*) FROM case_recognition WHERE public=1").fetchone()[0]}
+                "consented_contributions":db.execute("SELECT count(*) FROM eligible_case_recognition WHERE public=1").fetchone()[0]}

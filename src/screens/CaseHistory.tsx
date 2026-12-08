@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import RelayRoom from './RelayRoom';
-import { PublicOutcomes } from './Impact';
+import {lazy,Suspense} from 'react';
+import {useCaseDirectory} from '../lib/caseDirectory';
+import {Assessment} from './CaseAssessment';
 import { useInterface, words } from '../lib/interface';
 import { Button } from '../components/ui';
 import { VerificationForm } from './Oversight';
 import { api, headersFor, pathFor, receipts, remember, request, type Ticket } from '../lib/live';
 
 import { dateTime, human, readPhoto, saveFile, type Detail, useTask, useTimelineUpdates } from '../lib/workflow';
+
+const ReceiptMap=lazy(()=>import('./VeraMap'));
 
 export function EvidenceForm({path,headers,done}:{path:string;headers:Record<string,string>;done:(id:string)=>Promise<void>}) {
   const [caption,setCaption]=useState('');
@@ -29,7 +32,7 @@ export function EvidenceForm({path,headers,done}:{path:string;headers:Record<str
 }
 
 export function RecordView({detail,headers}:{detail:Detail;headers:Record<string,string>}) {
-  const [photo,setPhoto]=useState('');
+  const [photo,setPhoto]=useState(''),[mapOpen,setMapOpen]=useState(false);
   const task=useTask();
   useEffect(()=>()=>{if(photo) URL.revokeObjectURL(photo);},[photo]);
   const d=detail.case.current;
@@ -54,8 +57,9 @@ export function RecordView({detail,headers}:{detail:Detail;headers:Record<string
         const response=await fetch(api+'/cases/'+detail.case.id+'/evidence/'+item.id,{headers,cache:'no-store',signal:AbortSignal.timeout(30000)});
         if(!response.ok) throw new Error('Photo unavailable.'); setPhoto(URL.createObjectURL(await response.blob()));
       })}>View photo</button>}</div>)}{photo&&<><img className="max-h-72" src={photo} alt="Submitted case evidence"/><button className="underline" onClick={()=>setPhoto('')}>Close photo</button></>}{task.error&&<p role="alert">{task.error}</p>}</section>
-    {(detail.case.safety.length>0||d?.urgency==='P1')&&<RelayRoom key={detail.case.id} cid={detail.case.id} headers={headers}/>}
-    <section className="timeline-section"><h3>RELAY · messages and timeline</h3><p className="text-sm text-muted">Case messages and staff interpretation refresh every 20 seconds.</p>
+    {d&&<details onToggle={e=>setMapOpen(e.currentTarget.open)}><summary>Incident location map</summary>{mapOpen&&<Suspense fallback={<p>Loading map…</p>}><ReceiptMap selected={detail.case.incident_id} caseId={detail.case.id} ownerView={!headers.Authorization} token={headers.Authorization?.replace(/^Bearer /,'')} onPick={()=>{}} rows={[{incident_id:detail.case.incident_id,pin:d.reported_position||null,category:detail.case.safety.includes('road_collision')?'accident':d.category,priority:d.urgency}]}/></Suspense>}</details>}
+    <Assessment detail={detail}/><nav className="context-tabs" aria-label="Complaint actions"><a href={(headers.Authorization?'#map/'+detail.case.incident_id:'#locations/'+detail.case.id)}>Incident Map</a><a href={'#messages/'+detail.case.id}>Messages</a><a href={'#messages/'+detail.case.id+'/room'}>Voice and video</a></nav>
+    <section className="timeline-section"><h3>Case timeline</h3><p className="text-sm text-muted">Case messages and staff interpretation refresh every 20 seconds.</p>
       <ol className="event-stream"><li>{dateTime(detail.case.received)} · Citizen report received</li>{detail.timeline.map(e=><li key={e.id} className="border-l-2 border-line pl-3">
         <strong>{human(e.kind)}</strong> · {e.actor}<p>{e.note}</p>
         {e.translation&&<p>Staff interpretation ({e.translation_language}) · {e.translation}</p>}
@@ -67,7 +71,7 @@ export function RecordView({detail,headers}:{detail:Detail;headers:Record<string
 function CitizenCase({ticket}:{ticket:Ticket}){
   const path=pathFor(ticket),headers=headersFor(ticket),task=useTask();
   const [detail,setDetail]=useState<Detail|null>(null);
-  const [note,setNote]=useState(''),[feedbackNote,setFeedbackNote]=useState(''),[rating,setRating]=useState('4'),[outcome,setOutcome]=useState('confirmed');
+  const [feedbackNote,setFeedbackNote]=useState(''),[rating,setRating]=useState('4'),[outcome,setOutcome]=useState('confirmed');
   const load=async()=>setDetail(await request<Detail>(path+'/timeline',headers));
   useEffect(()=>{let alive=true;void task.run(async()=>{const d=await request<Detail>(path+'/timeline',headersFor(ticket));if(alive)setDetail(d);});return()=>{alive=false;};},[path,ticket.token]); // eslint-disable-line react-hooks/exhaustive-deps
   useTimelineUpdates(detail?.case.id,headers,setDetail);
@@ -75,13 +79,11 @@ function CitizenCase({ticket}:{ticket:Ticket}){
   return <article className="panel p-5 space-y-4"><div className="flex flex-wrap justify-between gap-3"><h2 className="break-all">{path.slice(7)}</h2><Button disabled={task.busy} onClick={()=>void task.run(load)}>Refresh timeline</Button></div>
     {task.error&&<p role="alert">{task.error}</p>}{!detail&&task.busy&&<p role="status">Loading record…</p>}
     {detail&&<><p>Incident status · <strong>{human(detail.children?.length?detail.case_status:detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
+      {detail.case.current?.urgency==='P1'&&<p>Only share information you already have from a safe place. You can confirm the outcome remotely.</p>}
       <VerificationForm cid={detail.case.id} headers={headers} history={detail.verification||[]} citizen done={load}/>
       {detail.children?.length? <section><h3>Department tickets · {human(detail.case_status)}</h3>{detail.children.map(child=><details key={child.id}><summary>{child.category} · {child.department||'Department review'} · {human(child.status)}</summary><CitizenCase ticket={{request_id:child.id.slice(3),token:ticket.token}}/></details>)}</section>:null}
       <RecordView detail={detail} headers={headers}/>
       <details><summary>Add evidence or photo</summary><EvidenceForm path={path} headers={headers} done={load}/></details>
-      <form className="space-y-2" onSubmit={e=>{e.preventDefault();void task.run(async()=>{await request(path+'/message',headers,{note});setNote('');await load();});}}>
-        <label>Reply or add an update<textarea required maxLength={800} className="field" value={note} onChange={e=>setNote(e.target.value)}/></label>
-        <Button disabled={task.busy}>Send update</Button></form>
       {['awaiting_feedback','verified','reopened'].includes(detail.work.status)&&latest?.outcome!=='disputed'&&<form className="panel p-3 space-y-2" onSubmit={e=>{e.preventDefault();void task.run(async()=>{
          await request(path+'/feedback',headers,{cycle:detail.work.cycle,rating:Number(rating),outcome:latest?'disputed':outcome,note:feedbackNote});setFeedbackNote('');await load();
        });}}>
@@ -94,38 +96,22 @@ function CitizenCase({ticket}:{ticket:Ticket}){
     </>}</article>;
 }
 
-export default function CaseHistory({recognitionOnly=false}:{recognitionOnly?:boolean}){
-  const {locale,staff}=useInterface(),t=(en:string,hi:string)=>words(locale,en,hi);
-  const [items,setItems]=useState(receipts),[selected,setSelected]=useState(()=>receipts()[0]?.request_id||'');
-  const [honours,setHonours]=useState<Record<string,number>|null>(null);
-  const [contributions,setContributions]=useState<{id:string;points:number}[]|null>(null);
-  async function contributionsInWallet(){
-    const verified:{id:string;points:number}[]=[];
-    for(const t of items){
-      const d=await request<Detail>(pathFor(t)+'/timeline',headersFor(t));
-      if(d.recognition)verified.push({id:d.case.id,points:d.recognition.points});
-    }
-    setContributions(verified);setHonours(await request<Record<string,number>>('/recognition',{}));
-  }
-  const task=useTask();
-  useEffect(()=>{if(recognitionOnly)void task.run(async()=>setHonours(await request<Record<string,number>>('/recognition',{})));},[recognitionOnly]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ticket=items.find(i=>i.request_id===selected);
-  return <section className="citizen-page ops space-y-4"><div className="eyeline"><span className="mini-rule"/>{t('CITIZEN SERVICES','नागरिक सेवाएँ')}</div><h1>{recognitionOnly?t('Jan Samman','जन सम्मान'):t('My complaints','मेरी शिकायतें')}</h1>
-    {!recognitionOnly&&<>
+export default function CaseHistory({chosen}:{chosen?:string}){
+ const {locale}=useInterface(),task=useTask(),[items,setItems]=useState(receipts);
+ const [selected,setSelected]=useState(()=>chosen?(receipts().find(t=>pathFor(t).slice(7)===chosen)?.request_id||chosen.slice(3)):receipts()[0]?.request_id||'');
+ const direct=items.find(t=>t.request_id===selected);
+ const directory=useCaseDirectory(undefined,!!chosen&&!direct),child=directory.rows.find(r=>r.id===chosen);
+ const ticket=direct||(child&&selected===chosen?.slice(3)?{request_id:selected,token:child.headers['X-Case-Token']}:undefined);
+ return <section className="citizen-page ops space-y-4"><h1>{words(locale,'My Complaints','मेरी शिकायतें')}</h1>
     <p>Receipts stay in this browser tab. Save a private receipt to reopen your case on another device. Anyone with that file can access the case.</p>
-    <div className="flex flex-wrap items-end gap-3">{!!items.length&&<label>Saved complaint<select className="field" value={selected} onChange={e=>setSelected(e.target.value)}>{items.map(t=><option key={t.request_id} value={t.request_id}>{pathFor(t).slice(7)}</option>)}</select></label>}
+    <div className="flex flex-wrap items-end gap-3">{!!items.length&&<label>Saved complaint<select className="field" value={selected} onChange={e=>{setSelected(e.target.value);location.hash="#history/TC-"+e.target.value.replaceAll("-","");}}>{child&&!items.some(t=>t.request_id===selected)&&<option value={selected}>{child.id}</option>}{items.map(t=><option key={t.request_id} value={t.request_id}>{pathFor(t).slice(7)}</option>)}</select></label>}
       {ticket&&<Button onClick={()=>saveFile('triveni-private-receipt.json',ticket)}>Save private receipt</Button>}
       <label>Open private receipt<input type="file" accept=".json" className="field" onChange={e=>{const file=e.target.files?.[0];if(file)void task.run(async()=>{
         if(file.size>4096)throw new Error('Invalid receipt file.');const t=JSON.parse(await file.text()) as Ticket;
         if(!/^[0-9a-f-]{36}$/i.test(t.request_id)||typeof t.token!=='string'||t.token.length>160)throw new Error('Invalid receipt file.');
-        await request(pathFor(t),headersFor(t));remember(t);setItems(receipts());setSelected(t.request_id);
+        await request(pathFor(t),headersFor(t));remember(t);setItems(receipts());setSelected(t.request_id);location.hash='#history/'+pathFor(t).slice(7);
       });}}/></label></div>
-    {task.error&&<p role="alert">{task.error}</p>}{ticket?<CitizenCase key={selected} ticket={ticket}/>:<p>No saved complaints in this tab. <a href="#report">Report an issue</a></p>}
-    </>}{recognitionOnly&&task.error&&<p role="alert">{task.error} <button className="underline" onClick={()=>void task.run(async()=>setHonours(await request('/recognition',{})))}>Retry</button></p>}
-    {recognitionOnly&&<PublicOutcomes/>}
-    {recognitionOnly&&staff&&<a href="#desk" className="quiet-btn">Review verified contributions in the workspace →</a>}
-    {recognitionOnly&&!!items.length&&<section className="panel p-4"><h2>My contribution history</h2><Button disabled={task.busy} onClick={()=>void task.run(contributionsInWallet)}>Check verified contributions</Button>
-      {contributions&&<><p>{contributions.length} verified contributions across the receipts in this tab</p>{contributions.map(c=><article key={c.id} className="recognition-certificate"><h3>Jan Samman · Certificate of appreciation</h3><p>Verified civic contributor · {c.points} demonstration points</p><p className="break-all">{c.id}</p><small>TRIVENI prototype acknowledgement</small></article>)}{contributions.length>0&&<Button onClick={()=>window.print()}>Print my appreciation certificates</Button>}</>}</section>}
-    {recognitionOnly?<section className="service-card"><h2>Jan Samman · district recognition</h2><p>Verified civic contributions shared with consent. Government incentives are proposed.</p>{honours===null?(task.busy?<p>Loading recognition…</p>:null):Object.entries(honours).length?Object.entries(honours).map(([k,v])=><p key={k}>{k} · {v}</p>):<p>No public contributions yet.</p>}</section>:<a className="quiet-btn" href="#samman">Jan Samman · contribution history →</a>}
-  </section>;
+    {directory.error&&<p role="alert">{directory.error} <button onClick={directory.retry}>Retry</button></p>}{task.error&&<p role="alert">{task.error}</p>}{ticket?<CitizenCase key={selected} ticket={ticket}/>:directory.busy&&chosen?<p role="status">Looking up your receipt…</p>:<p>{chosen?'This complaint needs its private receipt.':'No saved complaints in this tab.'} <a href="#report">Report an issue</a></p>}
+
+ <a className="quiet-btn" href="#samman">Jan Samman · contribution history →</a></section>;
 }

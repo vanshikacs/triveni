@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { request } from '../lib/live';
 import { human, useTask, type Verification } from '../lib/workflow';
 import { departmentName } from '../lib/vera';
+import OutcomeReviews from './OutcomeReviews';
 import performance from '../../docs/product-engine-evaluation.json';
 type Group = {
   area: string;
@@ -19,8 +20,9 @@ type Inspection = {
   state: string;
   findings: string;
   follow_up: string;
+  recurrence_after_findings:number|null;
 };
-type Quarterly = { recurrence: Group[]; assignments: Inspection[] };
+type Quarterly = {period_incidents:number;current_backlog:number;disputed_repairs:number;seasonal_monthly_means:Record<string,number>; recurrence: Group[]; assignments: Inspection[] };
 type Checks = {
   queue: { id: string; signals: string[]; state: string; safety: boolean; history: Verification[] }[];
   matrix: Record<string, number>;
@@ -137,6 +139,8 @@ export default function Oversight({ token, view }: { token: string; view: string
               </p>
             ))}
           </section>
+          <section className="panel p-5"><h2>Decision confusion matrices</h2>{[performance.regression,performance.blind].map((d,i)=><details key={i}><summary>{i?'Held-out':'Regression'} · classification, routing, emergency and duplicate links</summary><table><thead><tr>{['Decision','TP','TN','FP','FN'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{Object.entries(d.deterministic.matrices).map(([k,m])=><tr key={k}><td>{k}</td>{[m.TP,m.TN,m.FP,m.FN].map((n,j)=><td key={j}>{n}</td>)}</tr>)}</tbody></table></details>)}{Object.entries(performance.workflow_checks).map(([k,v])=><p key={k}>Synthetic {k} checks · {v.sample} cases · TP {v.matrix.TP}, TN {v.matrix.TN}, FP {v.matrix.FP}, FN {v.matrix.FN}</p>)}</section>
+          <OutcomeReviews token={token}/>
           {checks && (
             <>
               <section className="panel p-5">
@@ -213,7 +217,7 @@ export default function Oversight({ token, view }: { token: string; view: string
           {data && (
             <>
               <section className="panel p-5">
-                <h2>Recurring issues</h2>
+                <h2>Recurring issues</h2><p>{data.period_incidents} incidents received · {data.current_backlog} still open · {data.disputed_repairs} disputed repairs.</p><p>Seasonal monthly averages · {Object.keys(data.seasonal_monthly_means).length?Object.entries(data.seasonal_monthly_means).map(([m,n])=>m+' · '+n).join(', '):'Insufficient multi-year coverage'}</p>
                 {!data.recurrence.length && <p>No repeated incident group in this quarter.</p>}
                 {data.recurrence.map((g) => (
                   <article key={g.case_id}>
@@ -263,7 +267,7 @@ export default function Oversight({ token, view }: { token: string; view: string
                       {v.reason} · {human(v.state)}
                     </p>
                     <p>
-                      {v.findings} {v.follow_up}
+                      {v.findings} {v.follow_up} · Later incidents in the same category and area · {v.recurrence_after_findings??"Awaiting findings"}
                     </p>
                     <label>
                       Observed findings

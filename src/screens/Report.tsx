@@ -1,3 +1,4 @@
+import { ReceiptAssessment } from './CaseAssessment';
 import { useEffect, useRef, useState } from 'react';
 import { AudioCapture } from './JanVaani';
 import { Check, ChevronRight, ImagePlus, Loader2, MapPin, Mic, Square, Trash2, Waves } from 'lucide-react';
@@ -287,9 +288,9 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
           {live.record.current && <p>{live.record.current.category} · {live.record.current.suggested_department || 'Desk pending human review'}</p>}
           {live.record.current?.missing_information?.length ? <p>Information needed · {live.record.current.missing_information.join(', ').replaceAll('_',' ')}</p> : null}
         </>}
-        {live.ticket && live.record && <><p>{live.record.current?.summary}</p>
+        {live.ticket && live.record && <><ReceiptAssessment ticket={live.ticket} revision={live.record.revision}/><p>{live.record.current?.summary}</p>
           {live.record.current?.clarification_question&&<p>{live.record.current.clarification_question}</p>}
-          <a className="underline" href="#history">My complaints · Timeline and feedback</a>{live.record?.current?.urgency==='P1'&&<p><a href="#history">Open private RELAY consultation in this case</a></p>}
+          <a className="underline" href={'#history/'+live.record.id}>My complaints · Timeline and feedback</a>{live.record?.current?.urgency==='P1'&&<p><a href={'#messages/'+live.record.id+'/room'}>Open private RELAY consultation in this case</a></p>}
           <details><summary>Add evidence or photo</summary><EvidenceForm path={pathFor(live.ticket)} headers={headersFor(live.ticket)} done={async()=>toast({tone:'success',text:'Evidence saved to your case timeline.'})}/></details></>}
         {!live.record && <><p>After the server saves your report, your case ID appears here. You can then attach a photo or written evidence.</p>
           <label><input type="checkbox" checked={keepDraft} onChange={e=>setKeepDraft(e.target.checked)}/> Save my unsent text in this tab for recovery</label></>}

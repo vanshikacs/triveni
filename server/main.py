@@ -48,6 +48,12 @@ app.add_middleware(IntakeLimits)
 app.include_router(command_center_router)
 app.include_router(oversight_router)
 app.include_router(channel_router)
+from .contributions import router as contributions_router
+from .communications import router as communications_router
+from .performance import router as performance_router
+app.include_router(performance_router)
+app.include_router(communications_router)
+app.include_router(contributions_router)
 app.include_router(notification_router)
 app.include_router(router)
 app.include_router(work_router)

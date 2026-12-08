@@ -5,6 +5,8 @@ export type Work = {incident_id:string; status:string; assignee:string|null; rev
 type Evidence = {id:string; actor:string; caption:string; photo:number; cycle:number|null};
 export type Verification={id:number;state:string;reason:string;actor:string;at:number};
 export type Detail = {case:LiveCase; case_status:string; original_text:string; location:string; work:Work; evidence:Evidence[];
+  credits?:{kind:string;points:number;at:number}[];
+  credibility?:{verification:string;reported_people:number|null;coverage:Record<string,boolean>;independent_receipts:number;similar_candidates:number;safety_reasons:string[];observations:{injury_observations:string[]}};
   children?:{id:string;category:string;department:string|null;status:string;priority:string}[];verification?:Verification[];
   timeline:{id:number; at:number; actor:string; kind:string; note:string; original_language:string; translation:string|null; translation_language:string|null}[];
   feedback:{incident_id:string;cycle:number; outcome:string; rating:number; note:string}[];

@@ -44,7 +44,7 @@ def check(url,db,officer,reviewer):
             page.locator(f'main[data-route="{key}"]').wait_for()
             page.locator(selector).first.wait_for()
 
-        public={"home":".citizen-hero","report":"#complaint","history":"input[type=file]",
+        public={"home":".citizen-hero","report":"#complaint","history":"input[type=file]","locations":"main h1","messages":".mail-index","help":"main input[type=search]",
                 "samman":"main .service-card","profile":"main .profile","samples":"main select",
                 "walkthroughReport":"#complaint","walkthroughCommand":"main table"}
         for width in WIDTHS:
@@ -66,8 +66,8 @@ def check(url,db,officer,reviewer):
         expect(page.locator(".vera-marker")).to_have_count(1)
         expect(page.get_by_text("Street tiles unavailable.",exact=False)).to_be_visible()
         secure={"overview":".metric-grid","command":"main fieldset","priority":".queue-card","desk":".action-panel",
-                "orchestrator":".action-panel","relay":".timeline-section","updates":".event-stream",
-                "map":".location-card","authorities":".authority-grid","audit":"main input[type=datetime-local]",
+                "orchestrator":".v-columns","relay":".mail-index","updates":".mail-index","messages":".mail-index","analytics":".v-metrics",
+                "map":".v-map-layout","authorities":".authority-grid","audit":"main input[type=datetime-local]",
                 "reports":".v-table-scroll","state":"main .panel","samman":"main .service-card","health":".authority-grid"}
         for width in WIDTHS:
             page.set_viewport_size({"width":width,"height":850})

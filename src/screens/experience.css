@@ -1,0 +1,199 @@
+.portal-shell .operations-content {
+  min-height: 0;
+  background: transparent;
+  color: inherit;
+}
+.portal-shell .operations-content .v-main {
+  margin: 0;
+  padding: clamp(12px, 2vw, 28px);
+  min-height: 0;
+  width: 100%;
+}
+.context-tabs {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.8rem;
+  background: var(--surface, #fffaf4);
+  border-bottom: 1px solid #dfd3c5;
+}
+.context-tabs a,
+.mail-back {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.55rem;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.context-tabs a[aria-current='page'],
+.mail-index a[aria-current='page'] {
+  color: #fff;
+  background: #800020;
+}
+.workspace-page {
+  display: grid;
+  gap: 1rem;
+  max-width: 1600px !important;
+  width: 100%;
+  margin-inline: auto;
+}
+.mailbox {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(240px, 1.8fr) minmax(150px, 0.72fr);
+  gap: 0.85rem;
+  align-items: start;
+}
+.mailbox > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mail-index,
+.mail-details,
+.thread,
+.support-options .service-card {
+  background: var(--surface, #fffdf9);
+  border: 1px solid #dfd3c5;
+  border-radius: 12px;
+  padding: 1rem;
+}
+.mail-index a,
+.mail-details a,
+.mail-details strong,
+.check-row {
+  display: block;
+  padding: 0.6rem 0;
+}
+.mail-index a {
+  border-radius: 0.5rem;
+  padding: 0.65rem;
+  margin-top: 0.35rem;
+  background: #f6eee4;
+  color: #34282c;
+}
+.mail-index small,
+.mail-index b,
+.mail-details small {
+  display: block;
+  font-size: 0.75rem;
+}
+.thread .v-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.thread .v-tabs button {
+  border: 1px solid #dccfc5;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+}
+.thread button[aria-pressed='true'] {
+  background: #800020;
+  color: white;
+}
+.thread article {
+  border-left: 3px solid #a45369;
+  padding: 0.7rem 0.9rem;
+  background: var(--surface, #faf5ef);
+}
+.thread small {
+  color: var(--muted, #69565c);
+}
+.thread textarea {
+  min-height: 4rem;
+}
+.thread audio {
+  max-width: 100%;
+}
+.mail-back {
+  display: none;
+}
+.support-options {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.workspace-page details > summary,
+.profile details > summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 0.65rem 0;
+}
+.workspace-page .service-card details + details {
+  border-top: 1px solid #e4d9cc;
+}
+.profile-avatar {
+  border-radius: 50%;
+  background: #f4e5e7;
+  color: #800020;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  font-size: 1.7rem;
+}
+html[data-large='true'] {
+  font-size: 115%;
+}
+html[data-motion='true'] *,
+html[data-motion='true'] *:before,
+html[data-motion='true'] *:after {
+  transition-duration: 0s !important;
+  animation-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+[data-theme='dark'] .mail-index,
+[data-theme='dark'] .mail-details,
+[data-theme='dark'] .thread,
+[data-theme='dark'] .support-options .service-card,
+[data-theme='dark'] .context-tabs,
+[data-theme='dark'] .thread article {
+  background: #30292d;
+  color: #f8f4ef;
+}
+@media (max-width: 899px) {
+  .mailbox {
+    grid-template-columns: 1fr;
+  }
+  .mailbox:not(.reading) .mail-thread,
+  .mailbox.reading .mail-index {
+    display: none;
+  }
+  .mail-back {
+    display: inline-block;
+  }
+  .mail-details {
+    grid-row: 1;
+  }
+  .portal-shell .operations-content .v-main {
+    padding: 12px;
+  }
+  .support-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.mail-index a:focus-visible,
+.context-tabs a:focus-visible,
+.thread button:focus-visible {
+  outline: 3px solid #ad627a;
+  outline-offset: 2px;
+}
+@media (max-width: 899px) {
+  .thread button,
+  .context-tabs a,
+  .mail-index a,
+  .mail-back,
+  .mail-details summary {
+    min-height: 44px;
+    align-content: center;
+  }
+  .thread .v-tabs button {
+    padding: 0.6rem 0.75rem;
+  }
+}

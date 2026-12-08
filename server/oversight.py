@@ -16,7 +16,7 @@ def integrity_signals(text):
     signals=[]
     if len(re.findall(r"https?://",text,re.I))>=3 and re.search(r"buy|sale|promotion|discount|offer",text,re.I):
         signals.append("Repeated promotional links in report")
-    coords=re.findall(r"GPS\\s+(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)",text,re.I)
+    coords=re.findall(r"GPS\s+(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)",text,re.I)
     if len(set(coords))>1:
         signals.append("Multiple reported positions need clarification")
     return signals
@@ -24,6 +24,37 @@ def integrity_signals(text):
 
 router=APIRouter(prefix="/api")
 AUTH=Header(default="")
+class ReviewedFault(Form):
+    quote:str=Field(min_length=4,max_length=800)
+    category:str=Field(max_length=40)
+    department:str=Field(max_length=80)
+
+class ReviewedSplit(Form):
+    reason:str=Field(min_length=5,max_length=500)
+    faults:list[ReviewedFault]=Field(min_length=2,max_length=6)
+
+@router.post("/officer/cases/{cid}/reviewed-split")
+def reviewed_split(cid:str,body:ReviewedSplit,authorization:str=AUTH):
+    from .tickets import CIVIC,create_children,children
+    from .intelligence import desks
+    from .operations import work,members
+    actor=staff(authorization,reviewer=True)
+    with connection(True) as db:
+        row=row_for(db,cid)
+        if row["safety"]!="[]" or work(db,row["incident_id"])["status"] not in {"new","under_review","clarification_required"} or len(members(db,row["incident_id"]))!=1:
+            raise HTTPException(409,"Split an independent civic receipt before assigning field work.")
+        if db.execute("SELECT 1 FROM child_tickets WHERE parent=? OR child=?",(cid,cid)).fetchone():raise HTTPException(409,"Tickets already exist for this split.")
+        parts={};routes={};ranges=[]
+        for fault in body.faults:
+            start=row["text"].find(fault.quote);end=start+len(fault.quote)
+            if (start<0 or any(start<b and a<end for a,b in ranges) or fault.category not in CIVIC or
+                fault.category in parts or fault.department not in desks(fault.category,row["location_id"])):
+                raise HTTPException(422,"Choose distinct exact excerpts with eligible local civic departments.")
+            ranges.append((start,end));parts[fault.category]=[fault.quote];routes[fault.category]=fault.department
+        ref=event(db,cid,actor,"split_reviewed",body.reason)
+        create_children(db,row,parts,actor,routes,f"event:{ref}")
+        return {"children":children(db,cid,actor)}
+
 class SplitCorrection(Form):
     withdraw:bool
     reason:str=Field(min_length=5,max_length=500)
@@ -97,9 +128,21 @@ def inspections(quarter:str,authorization:str=AUTH):
     actor=staff(authorization)
     with connection() as db:
         recurring=clusters(db,actor,quarter)
-        visible={cid for r in inbox(db,actor) for cid in r["cases"]}
+        rows=inbox(db,actor)
+        lo,hi=quarter_bounds(quarter)
+        period=[r for r in rows if lo<=r["received"]<hi]
+        visible={cid for r in rows for cid in r["cases"]}
         assignments=[dict(r) for r in db.execute("SELECT * FROM inspections WHERE quarter=? ORDER BY created DESC",(quarter,)) if r["case_id"] in visible]
-        return {"quarter":quarter,"recurrence":recurring,"assignments":assignments}
+        for a in assignments:
+            point=next(r for r in rows if a["case_id"] in r["cases"])
+            found=db.execute("SELECT max(at) FROM triage_log WHERE action='inspection_findings' AND json_extract(payload,'$.entity_id')=?",(a["id"],)).fetchone()[0]
+            a["recurrence_after_findings"]=sum(r["received"]>found and r["category"]==point["category"] and r["location_id"]==point["location_id"] for r in rows) if found else None
+        from .insights import metrics
+        seasonal=metrics(db,rows)["seasonal_monthly_means"]
+        return {"quarter":quarter,"recurrence":recurring,"assignments":assignments,"period_incidents":len(period),
+                "current_backlog":sum(r["status"] not in {"verified","rejected"} for r in period),
+                "disputed_repairs":sum(bool(db.execute("SELECT 1 FROM case_feedback WHERE incident_id=? AND outcome='disputed'",(r["incident_id"],)).fetchone()) for r in period),
+                "seasonal_monthly_means":seasonal}
 
 @router.get("/officer/verification")
 def verification_queue(authorization:str=AUTH):

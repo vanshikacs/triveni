@@ -1,3 +1,6 @@
+import ReviewedSplit from './ReviewedSplit';
+import ResponseServices from './ResponseServices';
+import {Communications} from './Communications';
 import { lazy, Suspense, useState } from 'react';
 import {
   Activity,
@@ -107,7 +110,7 @@ export function Intelligence({ r, facts }: { r: Incident; facts: Facts }) {
             <Users size={14} />
             People affected
           </small>
-          <p>{facts.observations.people_affected_evidence[0] || 'Awaiting a verified count'}</p>
+          <p>{facts.credibility?.reported_people??facts.observations.people_affected_evidence[0] ?? 'Awaiting a verified count'}</p>
         </div>
         <div>
           <small>
@@ -124,7 +127,7 @@ export function Intelligence({ r, facts }: { r: Incident; facts: Facts }) {
           <p>{r.ranking_reasons?.join(' · ')}</p>
           <p>
             {r.review_due ? 'First review due ' + dateTime(r.review_due) : 'First-review target pending'} ·
-            Resolution estimate awaits staff assessment.
+            {r.first_review?'First review completed':r.review_remaining_minutes!=null?Math.abs(r.review_remaining_minutes)+' min '+(r.review_remaining_minutes<0?'overdue':'remaining'):''}. Report age · {r.age_minutes??0} min. Acknowledgement · {r.acknowledged_at?dateTime(r.acknowledged_at)+' ('+r.acknowledgement_minutes+' min after receipt)':'Pending'}.
           </p>
         </div>
       )}
@@ -141,7 +144,7 @@ export function Intelligence({ r, facts }: { r: Incident; facts: Facts }) {
         {r.priority === 'P1' && <a href="tel:112">Immediate danger? Call 112 →</a>}
       </div>
       <div className="v-inset">
-        <small>Why VERA flagged this incident</small>
+        <small>Why TRIVENI flagged this incident</small>
         {evidence.length ? (
           evidence.map((e) => (
             <p key={e}>
@@ -157,7 +160,7 @@ export function Intelligence({ r, facts }: { r: Incident; facts: Facts }) {
   );
 }
 export function Orchestrator(p: Props) {
-  const { r, facts, rows, link, token, refresh, record, changes } = p;
+  const { r, facts, link, token, refresh, record, changes } = p;
   const [tab, setTab] = useState(location.hash.endsWith('/brief') ? 'Voice triage' : 'Response plan');
   return (
     <>
@@ -222,13 +225,13 @@ export function Orchestrator(p: Props) {
           </Panel>
         </>
       ) : tab === 'Live room' ? (
-        <Room {...p} />
+        token?<a className="v-btn primary" href={link('rooms',r.cases[0])}>Open private voice and video consultation →</a>:<Room {...p} />
       ) : (
         <div className="v-columns">
           <div className="v-stack">
             <Intelligence r={r} facts={facts} />
             <Panel
-              title="VERA response orchestrator"
+              title="TRIVENI response orchestrator"
               icon={ShieldCheck}
               aside={<span className="v-tag">Human approval</span>}
             >
@@ -274,7 +277,7 @@ export function Orchestrator(p: Props) {
             </Panel>
             {token && (
               <div className="v-panel">
-                {facts.parent_id && <SplitReview cid={r.cases[0]} token={token} />}
+                {facts.parent_id ? <SplitReview cid={r.cases[0]} token={token} /> : !facts.case.safety.length && facts.work.status==='new' && <ReviewedSplit token={token} facts={facts} refresh={refresh}/>}
                 <VerificationForm
                   cid={r.cases[0]}
                   headers={{ Authorization: 'Bearer ' + token }}
@@ -289,13 +292,14 @@ export function Orchestrator(p: Props) {
             <Panel title="Tactical multi-pin map" icon={MapPin}>
               <Suspense>
                 <VeraMap
-                  rows={rows}
+                  rows={[r]} caseId={token?r.cases[0]:undefined}
                   selected={r.incident_id}
                   onPick={(id) => (location.hash = link('orchestrator', id))}
                   token={token}
                 />
               </Suspense>
             </Panel>
+            {token&&<ResponseServices cid={r.cases[0]} token={token}/>}
             <Timeline facts={facts} />
           </div>
         </div>
@@ -414,7 +418,7 @@ export function Feed({ r, facts, token, refresh, record }: Props) {
 export function Updates(p: Props) {
   return (
     <div className="v-columns">
-      <Feed {...p} />
+      {p.token?<Communications key={p.r.cases[0]} cid={p.r.cases[0]} headers={{Authorization:'Bearer '+p.token}}/>:<Feed {...p}/>}
       <div className="v-stack">
         <Panel title="Incident scene telemetry" icon={Activity} aside={<Risk r={p.r} />}>
           <h3>{titleCase(category(p.r))}</h3>
@@ -427,7 +431,7 @@ export function Updates(p: Props) {
         <Panel title="Tactical perimeter view" icon={MapPin}>
           <Suspense>
             <VeraMap
-              rows={p.rows}
+              rows={[p.r]} caseId={p.token?p.r.cases[0]:undefined}
               selected={p.r.incident_id}
               token={p.token}
               onPick={(id) => (location.hash = p.link('updates', id))}
@@ -454,7 +458,7 @@ export function MapView(p: Props) {
         <div className="v-panel">
           <small>Incident · {p.r.incident_id}</small>
           <h2>{titleCase(category(p.r))}</h2>
-          <p>{p.r.address}</p>
+          <p>{p.r.address}</p><p>Current action · {titleCase(p.r.status)}. Next step · {p.r.status==='awaiting_feedback'?'Citizen verification':p.r.status==='in_progress'?'Submit completion evidence':p.r.assignee?'Record department progress':'Confirm ownership and acknowledge'}.</p>
           <Risk r={p.r} />
           {p.token && (
             <p>
@@ -472,10 +476,11 @@ export function MapView(p: Props) {
         {tab === 'Timeline' ? (
           <Timeline facts={p.facts} />
         ) : tab === 'Live updates' ? (
-          <Feed {...p} />
+          p.token?<Communications key={p.r.cases[0]} cid={p.r.cases[0]} headers={{Authorization:'Bearer '+p.token}}/>:<Feed {...p}/>
         ) : (
           <>
             <Intelligence r={p.r} facts={p.facts} />
+            {p.token&&<ResponseServices cid={p.r.cases[0]} token={p.token}/>}
             <Panel title="Assigned authorities & services" icon={Building2}>
               <a href={p.link('orchestrator', p.r.incident_id)}>{departmentName(p.r.department)} →</a>
             </Panel>

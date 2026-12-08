@@ -9,7 +9,7 @@ export function speak(text: string) {
   line.lang = /[\u0900-\u097f]/.test(text) ? 'hi-IN' : 'en-IN';
   speechSynthesis.speak(line);
 }
-export function AudioCapture({ onText }: { onText: (t: string) => void }) {
+export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void;onAttach?:(clip:Blob)=>void }) {
   const [clip, setClip] = useState<Blob | null>(null),
     [href, setHref] = useState(''),
     [running, setRunning] = useState(false),
@@ -72,7 +72,7 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
     });
     const data = await r.json();
     if (!r.ok) throw Error(data.detail || 'Transcription unavailable.');
-    onText(data.text);
+    onText?.(data.text);
   }
   return (
     <div className="space-y-3">
@@ -101,6 +101,7 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
       {href && (
         <>
           <audio controls src={href} />
+          {onAttach?<button type="button" className="quiet-btn" onClick={()=>clip&&onAttach(clip)}>Attach recording</button>:<>
           <label>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Send
             this clip to the configured transcription provider.
@@ -112,7 +113,7 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
             onClick={() => void task.run(transcribe)}
           >
             Transcribe recording
-          </button>
+          </button></>}
         </>
       )}
       {task.error && <p role="alert">{task.error}</p>}

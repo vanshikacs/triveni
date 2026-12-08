@@ -261,14 +261,14 @@ export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
   const shortcuts: [Section, string, string, string, LucideIcon][] = [
     [
       'priority',
-      '01 · INCIDENTS',
+      'INCIDENTS',
       'Priority Incident Queue',
       active.length + ' active · Filter & review',
       AlertTriangle,
     ],
-    ['orchestrator', '02 · ORCHESTRATOR', 'Response Orchestrator', 'Triage, routing & briefing', Radio],
-    ['updates', '03 · LIVE UPDATES', 'Live Incident Updates', 'Two-way incident feed', Activity],
-    ['map', '05 · MAP VIEW', 'Tactical Response Map', 'Locations & verified resources', MapPin],
+    ['orchestrator', 'COORDINATION', 'Response Orchestrator', 'Triage, routing & briefing', Radio],
+    ['updates', 'MESSAGES', 'Incident conversations', 'Department and citizen updates', Activity],
+    ['map', 'LOCATIONS', 'Tactical Response Map', 'Locations & verified resources', MapPin],
   ];
   return (
     <>
@@ -288,9 +288,9 @@ export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
           ],
           ['Avg first response', first, 'Receipt to first staff review', Clock3],
           [
-            'Risk confidence',
-            rows.length ? (rows.some((r) => r.uncertain) ? 'Review' : 'Unrated') : '—',
-            rows.filter((r) => r.uncertain).length + ' flagged for verification',
+            'Awaiting verification',
+            String(rows.filter((r) => r.uncertain).length),
+            'Incidents flagged for human review',
             Sparkles,
           ],
         ]}

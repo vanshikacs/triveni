@@ -4,7 +4,8 @@ import { useTask } from '../lib/workflow';
 import { useInterface, words } from '../lib/interface';
 import { Button } from '../components/ui';
 import directory from '../../data/department_directory.json';
-import RelayRoom from './RelayRoom';
+import {Communications} from './Communications';
+import ResponseServices from './ResponseServices';
 
 type Invite={id:string;case_id:string;department:string;reason:string;state:string;can_respond:boolean};
 export function Assistance({cid,token,location}:{cid?:string;token:string;location?:string|null}){
@@ -21,5 +22,5 @@ export function Assistance({cid,token,location}:{cid?:string;token:string;locati
     {rows.filter(r=>!cid||r.case_id===cid||r.can_respond).map(r=><div key={r.id} className="service-card"><b>{r.department} · {r.state}</b><p>{r.reason}</p>
     {r.can_respond&&r.state==='requested'&&['acknowledged','declined'].map(state=><Button key={state} disabled={task.busy||reason.trim().length<4} onClick={()=>void task.run(async()=>{await request('/officer/assistance/'+r.id,h,{state,reason});await load();})}>{state==='acknowledged'?t('Acknowledge','स्वीकार करें'):t('Decline','अस्वीकार करें')}</Button>)}
     {r.can_respond&&r.state==='acknowledged'&&<Button onClick={()=>setJoined(r.case_id)}>{t('Open responder consultation','उत्तरदाता संवाद खोलें')}</Button>}</div>)}
-    {joined&&<RelayRoom key={joined} cid={joined} headers={h}/>} {task.error&&<p role="alert">{task.error}</p>}</details>;
+    {joined&&<><Communications key={joined} cid={joined} headers={h} supporting/><ResponseServices key={joined+'-response'} cid={joined} token={token}/></>} {task.error&&<p role="alert">{task.error}</p>}</details>;
 }

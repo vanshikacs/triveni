@@ -7,6 +7,10 @@ import { InterfaceContext, words, type Locale, type Staff } from './lib/interfac
 import { request } from './lib/live';
 import { CitizenHome, Profile } from './screens/Citizen';
 import { isSection } from './lib/vera';
+const JanSamman=lazy(()=>import('./screens/JanSamman'));
+const Help=lazy(()=>import('./screens/Support')), Locations=lazy(()=>import('./screens/Locations'));
+import './screens/experience.css';
+const CitizenMessages=lazy(()=>import('./screens/Communications'));
 const VeraWorkspace=lazy(()=>import('./screens/VeraWorkspace')), JanVaani=lazy(()=>import('./screens/JanVaani')), Oversight=lazy(()=>import('./screens/Oversight'));
 const Jury=lazy(()=>import('./screens/Jury')), Impact=lazy(()=>import('./screens/Impact'));
 
@@ -40,23 +44,28 @@ export default function App(){
   const {reset}=useStore(),toast=useToast(),{ask,node}=useConfirm();
   function setLocale(v:Locale){localStorage.setItem('triveni-interface-language',v);setLanguage(v);}
   useEffect(()=>{document.documentElement.lang=locale;},[locale]);
-  useEffect(()=>{document.documentElement.dataset.theme=localStorage.getItem('triveni-theme')||'light';},[]);
+  useEffect(()=>{document.documentElement.dataset.large=String(localStorage.getItem('triveni-large_text')==='true');document.documentElement.dataset.motion=String(localStorage.getItem('triveni-reduce_motion')==='true');document.documentElement.dataset.theme=localStorage.getItem('triveni-theme')||'light';},[]);
   useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
   const legacy=seg==='walkthroughReport'||seg==='walkthroughCommand'||seg==='intelligence'||seg==='walkthrough'||(seg==='command'&&param?.startsWith('INC-'));
   const restricted=!legacy&&(restrictedRoutes.has(seg)||seg==='review');
   const logout=()=>{if(staff)void request('/staff/logout',{Authorization:'Bearer '+staff.token},{}).catch(()=>{});setStaff(null);};
-  if(seg==='vera'||staff&&isSection(seg))return <InterfaceContext.Provider value={{locale,setLocale,staff}}><Suspense fallback={<p role="status">Loading command center…</p>}><VeraWorkspace key={seg==='vera'?'exercise':staff?.identity} view={seg==='vera'?param||'overview':seg} chosen={seg==='vera'?incident:param} demo={seg==='vera'} onLogout={logout}/></Suspense></InterfaceContext.Provider>;
   let screen;
   if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale}/>;
   else if(stateOnly.has(seg)&&staff?.role!=='reviewer')screen=<section className="citizen-page"><h1>State reviewer access required</h1><a href="#desk">Open department workspace</a></section>;
+  else if(seg==='vera'||seg==='exercise')screen=<VeraWorkspace view={param||'overview'} chosen={incident} demo/>;
+  else if(['messages','updates','rooms','relay'].includes(seg))screen=<CitizenMessages chosen={param} room={seg==='rooms'||seg==='relay'||incident==='room'}/>;
+  else if(staff&&isSection(seg))screen=<VeraWorkspace view={seg} chosen={param} demo={false}/>;
   else if(seg==='desk'||seg==='fieldmap'||seg==='priority'||seg==='orchestrator'||seg==='relay'||seg==='map')screen=<Department key={seg+'/'+(param||'')} mode={seg==='fieldmap'?'map':seg} initialCase={param} token={staff!.token}/>;
   else if(seg==='janvaani')screen=<JanVaani/>;
   else if(seg==='inspections'||seg==='evaluation')screen=<Oversight view={seg} token={staff!.token}/>;
   else if(seg==='state')screen=<State token={staff!.token}/>;
   else if(seg==='review'||(seg==='command'&&!legacy))screen=<CaseQueue key={param} initialCase={param} credential={staff!.token}/>;
   else if(restricted)screen=<Tools key={seg} view={seg} staff={staff!}/>;
-  else if(seg==='history'||seg==='samman')screen=<CaseHistory key={seg} recognitionOnly={seg==='samman'}/>;
+  else if(seg==='history')screen=<CaseHistory key={param} chosen={param}/>;
+  else if(seg==='samman')screen=<JanSamman section={param}/>;
+  else if(seg==='locations')screen=<Locations chosen={param}/>;
   else if(seg==='jury')screen=<Jury/>;
+  else if(seg==='help')screen=<Help/>;
   else if(seg==='impact')screen=<Impact/>;
   else if(seg==='profile')screen=<Profile/>;
   else if(seg==='report'||seg==='walkthroughReport')screen=<Report key={seg} mode={param} walkthrough={seg==='walkthroughReport'}/>;
@@ -66,6 +75,6 @@ export default function App(){
   else if(seg==='walkthrough')screen=<Entry/>;
   else screen=<CitizenHome/>;
   const demoReset=legacy?<button onClick={()=>ask({title:'Reset the demo?',body:<p>Restore the fictional walkthrough in this browser.</p>,confirm:'Reset demo',tone:'danger',onConfirm:()=>{reset();navigate('/');toast({tone:'success',text:'Demo reset. Simulated data restored.'});}})}>Reset demo</button>:null;
-  return <InterfaceContext.Provider value={{locale,setLocale,staff}}><PortalShell key={staff?.identity||'public'} segment={seg} onLogout={()=>{if(staff)void request('/staff/logout',{Authorization:'Bearer '+staff.token},{}).catch(()=>{});setStaff(null);if(!restricted)navigate('/desk');}} reset={demoReset}>
+  return <InterfaceContext.Provider value={{locale,setLocale,staff}}><PortalShell key={staff?.identity||'public'} segment={seg} onLogout={logout} reset={demoReset}>
     <Suspense fallback={<p className="citizen-page" role="status">Loading workspace…</p>}>{screen}</Suspense></PortalShell>{node}</InterfaceContext.Provider>;
 }

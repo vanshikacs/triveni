@@ -60,14 +60,20 @@ def inbox(db,actor):
 def incidents(authorization:str=Header(default="")):
     actor=staff(authorization)
     with connection() as db:
-        return inbox(db,actor)
+        rows=inbox(db,actor)
+        checks=dict(db.execute("SELECT case_id,state FROM verification_reviews ORDER BY id"))
+        messages=dict(db.execute("SELECT case_id,count(*) FROM case_events WHERE kind IN ('department_update','staff_message','message','clarification_requested') GROUP BY case_id"))
+        for item in rows:
+            item["pending_verification"]=item["status"] not in {"verified","rejected","intake_verified"} and any(checks.get(cid)!="genuine" for cid in item["cases"])
+            item["department_messages"]=sum(messages.get(cid,0) for cid in item["cases"])
+        return rows
 
 
 @router.get("/recognition")
 def district_recognition():
     with connection() as db:
         counts=Counter(district(r[0]) or "District unverified" for r in db.execute(
-            "SELECT location_id FROM triage_cases JOIN case_recognition ON id=case_id WHERE public=1"))
+            "SELECT location_id FROM triage_cases JOIN eligible_case_recognition ON id=case_id WHERE public=1"))
         return dict(counts)
 
 

@@ -23,7 +23,7 @@ class IntakeLimits:
         if len(window)>=90:
             return await JSONResponse({"detail":"Too many updates. Retry in one minute."},429,headers={"Retry-After":"60"})(scope,receive,send)
         window.append(now)
-        limit=2_810_000 if scope["path"].endswith("/evidence") else 2_000_000 if scope["path"]=="/api/janvaani/transcribe" else 32_768
+        limit=2_810_000 if scope["path"].endswith(("/evidence","/communications")) else 910_000 if scope["path"]=="/api/citizen/profile/photo" else 2_000_000 if scope["path"]=="/api/janvaani/transcribe" else 32_768
         buf=bytearray()
         while True:
             frame=await receive()

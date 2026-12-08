@@ -115,7 +115,7 @@ async def exercise(body:Turn,x_case_token:str=Header(min_length=32,max_length=16
     try:
         ready=False
         if database_path().exists():
-            with connection() as db:ready=bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='notification_outbox'").fetchone())
+            with connection() as db:ready=bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='eligible_case_recognition'").fetchone())
         if not ready:initialize()
         return await conversation(body.channel,"browser",x_case_token,body.message,str(body.event_id))
     finally:channel_exercise.reset(scope)

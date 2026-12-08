@@ -16,7 +16,7 @@ from .cases import audit, connection, dump, link_candidates, owner, present, pro
 from .intelligence import Category, DANGER, desks, directory, language, norm, safety
 
 router = APIRouter(prefix="/api")
-ACTIVE = {"assigned", "in_progress", "escalated", "reopened"}
+ACTIVE = {"acknowledged","assigned", "in_progress", "escalated", "reopened"}
 DESKS = {d["id"]: d for d in directory()["departments"]}
 
 
@@ -102,14 +102,26 @@ def ticket_detail(db,row,*,staff_view=False):
         record["original"]=json.loads(row["original"])
     events = [dict(e) for e in db.execute("""SELECT id,at,actor,kind,note,original_language,translation,translation_language
                       FROM case_events WHERE case_id=? ORDER BY id""",(cid,))]
-    rec = db.execute("SELECT points,public,approved FROM case_recognition WHERE case_id=?",(cid,)).fetchone()
+    rec = db.execute("SELECT points,public,approved FROM eligible_case_recognition WHERE case_id=?",(cid,)).fetchone()
     assignment=work(db,iid)
     votes=[dict(r) for r in db.execute("""SELECT incident_id,cycle,at,outcome,rating,note FROM case_feedback
                           WHERE case_id=? ORDER BY at""",(cid,))]
     latest=next((v for v in votes if v["incident_id"]==iid and v["cycle"]==assignment["cycle"]),None)
     individual=latest["outcome"] if latest and assignment["status"] in {"awaiting_feedback","verified"} else assignment["status"]
-    return dict(case=record,case_status=individual,original_text=row["text"],location=row["location_label"],work=assignment,
-                timeline=events,evidence=[dict(e) for e in evidence_rows(db,row)],
+    from .observations import reports,affected_count
+    from .oversight import reviews
+    verification=reviews(db,cid)
+    linked=db.execute("SELECT count(DISTINCT owner_hash) FROM triage_cases WHERE incident_id=? AND id NOT IN (SELECT child FROM withdrawn_tickets)",(iid,)).fetchone()[0]
+    ev=list(evidence_rows(db,row))
+    coverage={"original_report":bool(row["text"]),"reported_location":bool(row["location_label"] or row["location_id"]),
+              "supporting_attachment":bool(ev),"department_identified":bool((record["current"] or {}).get("suggested_department"))}
+    credibility={"verification":verification[-1]["state"] if verification else "unverified",
+                 "coverage":coverage,"independent_receipts":linked,"similar_candidates":len(json.loads(row["candidates"] or "[]")),
+                 "reported_people":affected_count(row["text"]),"observations":reports(row["text"]),
+                 "classification_confidence":None,"safety_reasons":record["safety"]}
+    credits=[dict(r) for r in db.execute("SELECT kind,points,at FROM case_credits WHERE case_id=? ORDER BY at",(cid,))] if assignment["status"]=="verified" else []
+    return dict(case=record,credits=credits,credibility=credibility,case_status=individual,original_text=row["text"],location=row["location_label"],work=assignment,
+                timeline=events,evidence=[dict(e) for e in ev],
                 feedback=votes,recognition=dict(rec) if rec else None)
 
 
@@ -298,7 +310,7 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
             if not desk or status in {"awaiting_feedback","verified"}:
                 raise HTTPException(409,"Review routing or reopen the incident before assignment.")
             assignee=body.assignee or actor
-            status="assigned"
+            status="acknowledged" if action=="accept" else "assigned"
         elif action=="transfer":
             if status in {"awaiting_feedback","verified"} or not body.department or body.department==desk or any(
                     body.department not in desks(body.category,m["location_id"]) for m in linked):
@@ -315,9 +327,9 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
             status="in_progress"
             if action=="resolve":
                 attached=db.execute("""UPDATE case_evidence SET incident_id=?,cycle=? WHERE id=? AND case_id=?
-                             AND actor!='citizen' AND incident_id IS NULL""",(iid,cycle+1,body.evidence_id,cid)).rowcount
+                             AND actor!='citizen' AND incident_id IS NULL AND (jpeg IS NOT NULL OR (length(trim(caption))>=16 AND instr(trim(caption),' ')>0))""",(iid,cycle+1,body.evidence_id,cid)).rowcount
                 if not attached:
-                    raise HTTPException(422,"Attach fresh officer completion evidence for this repair.")
+                    raise HTTPException(422,"Attach a fresh officer photo with a caption or a field note describing the work and its observed result.")
                 status,cycle="awaiting_feedback",cycle+1
         elif action=="reopen":
             if status not in {"awaiting_feedback","verified","rejected"}:
@@ -389,7 +401,13 @@ def feedback(cid:str,body:Feedback,x_case_token:str=Header(default="")):
                 audit(db,m["id"],"status_updated","system",entity_type="incident",entity_id=iid,previous=w["status"],decision=status,
                       reason="Repair feedback changed the incident status.")
         raise_signal(db,row,body.note,"citizen")
-        return {"status":work(db,iid)["status"]}
+        final=work(db,iid)["status"]
+        from .contributions import closed
+        if final=="verified":closed(db,members(db,iid),body.cycle)
+        db.execute("""INSERT INTO feedback_reviews(case_id,incident_id,cycle,outcome) VALUES(?,?,?,?)
+                      ON CONFLICT(case_id,incident_id,cycle) DO UPDATE SET outcome=excluded.outcome,state='pending',
+                      reviewed_by=NULL,example=NULL""",(cid,iid,body.cycle,body.outcome))
+        return {"status":final}
 
 
 @router.post("/officer/cases/{cid}/recognition")
@@ -402,11 +420,13 @@ def recognize(cid:str,body:Recognition,authorization:str=Header(default="")):
         if (not ev or row["safety"]!="[]" or json.loads(row["original"] or "{}").get("urgency")=="P1"
                 or json.loads(row["current"] or "{}").get("urgency")=="P1" or w["status"]!="verified"):
             raise HTTPException(422,"Recognition requires a verified civic repair and useful citizen evidence.")
-        if not db.execute("INSERT OR IGNORE INTO case_recognition VALUES(?,?,?,?,0)",(cid,ev["id"],time.time(),5)).rowcount:
+        from .contributions import points
+        value=points("reviewed_evidence")
+        if not db.execute("INSERT OR IGNORE INTO case_recognition VALUES(?,?,?,?,0)",(cid,ev["id"],time.time(),value)).rowcount:
             raise HTTPException(409,"This contribution already has recognition.")
         ref=event(db,cid,actor,"recognition_approved",body.reason)
-        audit(db,cid,"recognition_approved",actor,decision={"points":5},evidence_refs=[ev["id"],f"event:{ref}"],reason_ref=f"event:{ref}")
-        return {"points":5}
+        audit(db,cid,"recognition_approved",actor,decision={"points":value},evidence_refs=[ev["id"],f"event:{ref}"],reason_ref=f"event:{ref}")
+        return {"points":value}
 
 
 @router.post("/cases/{cid}/recognition-consent")

@@ -10,11 +10,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from .datasets import DATA
 
-VERSION = "up-triage-2.2"
+VERSION = "up-triage-2.3"
 Category = Literal["power", "water", "road", "sanitation", "streetlight", "anganwadi", "health",
                    "education", "municipal", "police", "fire", "disaster", "other"]
 Urgency = Literal["P1", "P2", "P3", "P4"]
-Indicator = Literal["active_fire", "live_wire", "immediate_threat", "collapse", "breathing_distress",
+Indicator = Literal["road_collision","active_fire", "live_wire", "immediate_threat", "collapse", "breathing_distress",
                     "trapped_flood", "other_immediate_danger"]
 Language = Literal["hi", "en", "hinglish", "awa", "bho", "unknown"]
 
@@ -82,6 +82,7 @@ DANGER = {
     "active_fire": ("fire", r"\b(?:fire|flames?|smoke|burning|aag|laptein|dhua[n]?)\b|लपट|लपक|धुआं?|धुंआ|आग(?:ी)?(?!(?:े|मन))|जल रहा|जल रही|धधक"),
     "immediate_threat": ("police", r"attack(?:ing|ed)|assault|being (?:hit|beaten|threatened)|threatening|beating|forc(?:e|ing).{0,35}(?:passenger|person|child)|मारपीट|पीट[तनेर]|मार(?:त|पीट| रहा| रही)|धमकी|जबरदस्ती|हमला|maar(?:peet| raha| rahe)|peet rah|chhe[dṛ]chha[dṛ]"),
     "trapped_flood": ("disaster", r"flood(?:water|ing|ed)?|बाढ़|बाढ|baadh|baad[h]?\b|(?:नदी|पानी|नाला).{0,30}(?:उफन|चढ़|घेर|डूब|भरत)|(?:rising|rushing) water|(?:paani|pani).{0,24}(?:badh|chadh|doob)|(?:फंसे|फंसल|फँसल|trapped|stranded).{0,35}(?:छत|roof|water)"),
+    "road_collision": ("police", r"\b(?:road|traffic|car|bus|bike|truck) (?:accident|collision|crash)\b|\b(?:crashed into|collided with|hit by a (?:bus|car|truck))\b|सड़क दुर्घटना|गाड़ी.{0,12}टक्कर|एक्सीडेंट हुआ|accident (?:hua|ho gaya|bhail)"),
     "other_immediate_danger": ("other", r"trapped under|heavy bleeding|bleeding heavily|someone is trapped|person.{0,12}trapped|seriously injured|खून.{0,12}(?:बह|रुक नहीं)|मलबे.{0,12}(?:दब|फंस)|बचाओ|bachao|help.{0,5}urgently"),
 }
 ADMIN = re.compile(r"\b(?:fire|flood|emergency)[- ](?:drill|training|safety|notice|permit|inspection|shelter|sign|map|exercise|preparedness)|\bmock drill|fire station|अग्निशमन.{0,15}प्रशिक्षण|मॉक ड्रिल|अभ्यास|बाढ़.{0,16}(?:आसरा|आश्रय|तख्ती|राहत केंद्र)|before (?:the )?monsoon")

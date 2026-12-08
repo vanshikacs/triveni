@@ -9,38 +9,46 @@ FAULT = re.compile(r"broken|damage|pothole|leak|burst|out\b|fail|not working|blo
 CAUSAL = re.compile(r"because|causing|caused|due to|resulting|की वजह|के कारण|जिससे|isliye",re.I)
 CIVIC = {'road','water','streetlight','power','sanitation','school','anganwadi','municipal'}
 
-def split_independent(db,row):
-    from .cases import audit, dump
-    if row["safety"]!="[]" or CAUSAL.search(row["text"]) or db.execute(
-            "SELECT 1 FROM child_tickets WHERE parent=? OR child=?", (row["id"],row["id"])).fetchone():
-        return
-    clauses=[s.strip() for s in SEPARATOR.split(row["text"]) if s.strip()]
-    if not 2<=len(clauses)<=6:return
+def separate_faults(report,place,label,has_safety):
+    if has_safety or CAUSAL.search(report):return {}
+    clauses=[s.strip() for s in SEPARATOR.split(report) if s.strip()]
+    if not 2<=len(clauses)<=6:return {}
     parts={}
     for text in clauses:
-        decision=deterministic(text,row["location_id"],row["location_label"])
+        decision=deterministic(text,place,label)
         cat=decision.category
         if (cat not in CIVIC or decision.emergency_indicators or not FAULT.search(text)
                 or not any(norm(term) in norm(text) for term in TERMS.get(cat,[]))):
-            return
+            return {}
         parts.setdefault(cat,[]).append(text)
-    if len(parts)<2:return
-    for ordinal,clauses in enumerate(parts.values(),1):
+    return parts if len(parts)>=2 else {}
+
+def split_independent(db,row):
+    if db.execute("SELECT 1 FROM child_tickets WHERE parent=? OR child=?", (row["id"],row["id"])).fetchone():return
+    parts=separate_faults(row["text"],row["location_id"],row["location_label"],row["safety"]!="[]")
+    if not parts:return
+    create_children(db,row,parts)
+
+def create_children(db,row,parts,actor="rules",routes=None,reason=None):
+    from .cases import audit,dump
+    for ordinal,(category,clauses) in enumerate(parts.items(),1):
         text=" · ".join(clauses)
         d=deterministic(text,row["location_id"],row["location_label"])
         rid=uuid4()
         cid,iid="TC-"+rid.hex,"TI-"+rid.hex
         result=d.model_dump_json()
+        effective=dump({**d.model_dump(),"category":category,"suggested_department":routes[category]}) if routes else result
         db.execute("INSERT INTO triage_incidents VALUES(?)",(iid,))
         db.execute("""INSERT INTO triage_cases(id,receipt,owner_hash,text,location_id,location_label,received,
                        stage,safety,incident_id,original,current,run_info,revision)
                        VALUES(?,?,?,?,?,?,?,'manual_review','[]',?,?,?,?,1)""",
                    (cid,str(rid),row["owner_hash"],text,row["location_id"],row["location_label"],row["received"],iid,
-                    result,result,dump(dict(fallback="split_rules_review",model_version="civic-split-v1",estimated_cost_usd=0,latency_ms=0))))
+                    result,effective,dump(dict(fallback="split_rules_review",model_version="civic-split-v1",estimated_cost_usd=0,latency_ms=0))))
         db.execute("INSERT INTO child_tickets VALUES(?,?,?)",(cid,row["id"],ordinal))
-        audit(db,cid,"child_ticket_created","rules",rule_version="civic-split-v1",decision=d.suggested_department,
+        if routes:db.execute("UPDATE triage_cases SET reviewed=1,stage='reviewed' WHERE id=?",(cid,))
+        audit(db,cid,"child_ticket_created",actor,rule_version="civic-split-v1",decision=routes[category] if routes else d.suggested_department,
               evidence_refs=["report:"+row["id"]],reason="Separate civic fault in an original report.")
-    audit(db,row["id"],"report_split","rules",rule_version="civic-split-v1",decision={"children":len(parts)})
+    audit(db,row["id"],"report_split",actor,rule_version="civic-split-v1",decision={"children":len(parts)},reason_ref=reason)
 
 
 def children(db,parent,actor):
