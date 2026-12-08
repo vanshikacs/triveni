@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Headphones, Mic, Phone, Send, Square, Volume2 } from 'lucide-react';
-import { api, request } from '../lib/live';
+import { api, request, remember, type Ticket } from '../lib/live';
 import { useTask } from '../lib/workflow';
 export function speak(text: string) {
   if (!window.speechSynthesis) throw Error('Spoken playback is unavailable on this device.');
@@ -121,9 +121,25 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
   );
 }
 type Reply = { reply: string; state: string; case_id: string | null };
-export default function JanVaani() {
-  const [providerMode,setProviderMode]=useState('checking');
-  useEffect(()=>{let active=true;request<{mode:string}>('/janvaani/twilio/status',{}).then(x=>active&&setProviderMode(x.mode)).catch(()=>active&&setProviderMode('unavailable'));return()=>{active=false;};},[]);
+type ChannelUpdate={event:string;state:string;created:number};
+type Services={mode:string;open_url?:string;join_instruction?:string;telephone?:string};
+export default function JanVaani({caseId,receipt,jury=false}:{caseId?:string;receipt?:string;jury?:boolean}) {
+  const [updates,setUpdates]=useState<ChannelUpdate[]>([]);
+  const [services,setServices]=useState<Services>({mode:'checking'});
+  const [code,setCode]=useState(''),[claim,setClaim]=useState(''),[linked,setLinked]=useState(false),[enabled,setEnabled]=useState(false);
+  const [refresh,reload]=useState(0),[linkedMessage,setLinkedMessage]=useState('');
+  const serviceTask=useTask();
+  const base='/janvaani/twilio',path=base+'/cases/'+caseId;
+  const headers={'X-Case-Token':receipt||''};
+  useEffect(()=>{let live=true;
+    request<Services>(base+'/status',{}).then(x=>live&&setServices(x)).catch(()=>live&&setServices({mode:'unavailable'}));
+    return()=>{live=false;};
+  },[]);
+  useEffect(()=>{let live=true;setCode('');setLinked(false);setEnabled(false);setUpdates([]);setLinkedMessage('');
+    if(caseId&&receipt)request<{linked:boolean;enabled:boolean;updates?:ChannelUpdate[]}>(path+'/preferences',{'X-Case-Token':receipt})
+      .then(v=>{if(live){setLinked(v.linked);setEnabled(v.enabled);setUpdates(v.updates||[]);}}).catch(()=>{});
+    return()=>{live=false;};
+  },[caseId,receipt,path,refresh]);
   const [channel, setChannel] = useState<'telephone' | 'whatsapp'>('telephone'),
     [msg, setMsg] = useState(''),
     [reply, setReply] = useState<Reply | null>(null);
@@ -152,19 +168,37 @@ export default function JanVaani() {
     attempt.current = '';
   }
   return (
-    <div className="citizen-page">
-      <div className="eyeline">
-        <Headphones size={15} />
-        Citizen services
-      </div>
-      <h1>JanVaani</h1>
-      <p>Report by voice, telephone or WhatsApp.</p><p>Twilio WhatsApp · {providerMode}. {providerMode==='sandbox'?'Available to joined test participants.':providerMode==='production'?'Send UPDATES ON in your own conversation to receive case notices. Send STOP to opt out.':'The channel exercise below uses fictional messages.'}</p>
-      <a href="tel:112" className="quiet-btn">
-        <Phone size={15} />
-        Immediate danger? Call 112
-      </a>
-      <section className="panel p-5 space-y-3">
-        <h2>Try a channel exercise</h2>
+    <aside className="channel-gateway" aria-label="JanVaani">
+      <h2><Headphones size={20}/> JanVaani · जनवाणी</h2>
+      <section className="channel-card"><h3>Report and Track on WhatsApp</h3>
+        <p>Report in your language, answer follow-up questions and receive complaint updates.</p>
+        {jury ? <p><strong>WhatsApp exercise only.</strong> This jury workspace keeps all messages local. <a href="https://triveni-production.up.railway.app/#janvaani">Open the hosted citizen portal</a> to check live availability.</p>
+          : services.mode==='unconfigured' ? <p><strong>WhatsApp setup is incomplete.</strong> You can still <a href="#report">report the issue on the website</a>.</p>
+          : <strong>Twilio WhatsApp · {services.mode}</strong>}
+        {services.mode==='sandbox'&&<p>{services.join_instruction || 'The account owner must provide the join phrase from Twilio Sandbox settings.'}</p>}
+        {services.open_url&&<><a className="quiet-btn" href={services.open_url} target="_blank" rel="noreferrer">Open WhatsApp</a>
+          {caseId&&receipt&&<details><summary>Number verification and update preferences</summary>
+            <p>{linked?'Number verified for this receipt.':'Verify the number from your own WhatsApp conversation.'}</p>
+            {!linked&&<button disabled={serviceTask.busy} onClick={()=>void serviceTask.run(async()=>setCode((await request<{code:string}>(path+'/link',headers,{})).code))}>Connect WhatsApp number</button>}
+            {code&&<p>Send <code>LINK {code}</code> to TRIVENI within ten minutes. <button onClick={()=>reload(n=>n+1)}>Check verification</button></p>}
+            {linked&&<label><input type="checkbox" checked={enabled} disabled={serviceTask.busy} onChange={e=>{const next=e.target.checked;void serviceTask.run(async()=>{await request(path+'/preferences',headers,{enabled:next});setEnabled(next);});}}/> Receive updates for this complaint</label>}
+          </details>}
+          <details><summary>Open a WhatsApp complaint here</summary><p>Send WEB in the WhatsApp conversation where you registered the complaint.</p>
+            <label>Private receipt code<input className="field" value={claim} onChange={e=>setClaim(e.target.value)} autoComplete="off"/></label>
+            <button disabled={!claim.trim()||serviceTask.busy} onClick={()=>void serviceTask.run(async()=>{const ticket=await request<Ticket>(base+'/claim',{},{code:claim.trim()});remember(ticket);setClaim('');setLinkedMessage('Receipt added to My Complaints.');window.dispatchEvent(new Event('triveni-account'));location.hash='#messages/TC-'+ticket.request_id.replaceAll('-','');})}>Open complaint</button>
+          </details></>}
+        {updates.length>0&&<details><summary>WhatsApp update history</summary><ul>{updates.map((u,i)=><li key={i}>{u.event.replaceAll('_',' ')} · {u.state==='simulation_only'?'Demonstration only':u.state.replaceAll('_',' ')} · {new Date(u.created*1000).toLocaleString()}</li>)}</ul></details>}
+        {serviceTask.error&&<p role="alert">{serviceTask.error}</p>}{linkedMessage&&<p role="status">{linkedMessage}</p>}
+      </section>
+      <section className="channel-card"><h3><Phone size={16}/> Report by Telephone</h3>
+        {services.telephone?<a href={'tel:'+services.telephone}>Call the configured intake line</a>:<p>Live telephone intake is unconfigured. Try the keypad exercise below.</p>}
+      </section>
+      <section className="channel-card"><h3><Mic size={16}/> Speak to TRIVENI</h3>
+        <p>Select your language, record or upload audio and review the transcript before submitting.</p>
+        <a className="quiet-btn" href="#report/voice">Open voice reporting</a>
+      </section>
+      <a href="tel:112" className="quiet-btn">Immediate danger? Call 112</a>
+      <details className="channel-card"><summary>Demo Channel Exercise</summary>
         <p>Fictional reports are saved in a separate exercise database. Use a sample location.</p>
         <label>
           Channel
@@ -231,14 +265,7 @@ export default function JanVaani() {
           </div>
         )}
         {task.error && <p role="alert">{task.error}</p>}
-      </section>
-      <section className="panel p-5 space-y-3">
-        <h2>Voice reporting</h2>
-        <AudioCapture onText={setMsg} />
-        <a href="#report/voice" className="quiet-btn">
-          Open citizen report →
-        </a>
-      </section>
-    </div>
+      </details>
+    </aside>
   );
 }

@@ -90,11 +90,16 @@ async def conversation(channel,who,key,message,event_id):
         rid=UUID(state.split("/")[1])
         draft=session["draft"]
         context=db.execute("SELECT * FROM channel_context WHERE handle=?",(handle,)).fetchone()
-    receipt=receive(Intake(request_id=rid,text=draft,location=context["location"] if context and context["location"] else draft[:300]),owner_key)
+        clarification=db.execute("SELECT answers,original FROM wa_questions WHERE handle=?",(handle,)).fetchone()
+    receipt=receive(Intake(request_id=rid,text=draft,answers=json.loads(clarification[0]) if clarification else [],
+                           location=context["location"] if context and context["location"] else draft[:300]),owner_key)
     cid=receipt["id"]
     with connection(True) as db:
         if db.execute("UPDATE channel_sessions SET state='registered',draft='',case_id=?,updated=? WHERE handle=? AND state=?",
                       (cid,time.time(),handle,state)).rowcount:
+            if clarification:
+                db.execute("INSERT OR IGNORE INTO wa_case_sources(case_id,original) VALUES(?,?)",(cid,clarification["original"] or draft))
+            db.execute("INSERT OR IGNORE INTO wa_case_links SELECT ?,handle,opted_in FROM wa_subscriptions WHERE handle=?",(cid,handle))
             audit(db,cid,"channel_registered","citizen",decision=channel)
             if context and context["pending_photo"]:
                 evidence="EV-"+uuid4().hex
@@ -142,8 +147,10 @@ async def telephone(request:Request):
     if not url or not auth:raise HTTPException(503,"Configure TWILIO_AUTH_TOKEN and TRIVENI_TWILIO_WEBHOOK_URL.")
     data=parse_qs((await request.body()).decode(),keep_blank_values=True)
     signed=url+"".join(k+v for k in sorted(data) for v in sorted(set(data[k])))
-    sig=base64.b64encode(hmac.new(auth.encode(),signed.encode(),hashlib.sha1).digest()).decode()
-    if not hmac.compare_digest(sig,request.headers.get("X-Twilio-Signature","")):raise HTTPException(403,"Invalid provider signature.")
+    from twilio.request_validator import RequestValidator
+    from starlette.datastructures import FormData
+    params=FormData([(k,v) for k,items in data.items() for v in items])
+    if not RequestValidator(auth).validate(url,params,request.headers.get("X-Twilio-Signature","")):raise HTTPException(403,"Invalid provider signature.")
     form={k:v[0] for k,v in data.items()}
     if not form.get("From") or not form.get("CallSid"):raise HTTPException(422,"Missing call identity.")
     msg=form.get("SpeechResult") or form.get("Digits") or "start"

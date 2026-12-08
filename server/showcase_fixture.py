@@ -85,5 +85,7 @@ async def populate(password):
             await report(f"map-{group}-{issue}",description+f" at exercise marker {group+1}-{index+1}.",
                          "municipal_corporation-249234",index+1,
                          f"Fictional exercise site {group+1}, GPS {lat+index*.0004:.4f}, {lon+index*.0004:.4f}")
-    return {"active":active,"multi":multi,"historical_quarter":quarter}
+    from .showcase_cases import seed_five
+    featured=await seed_five(people[0],admin)
+    return {"active":active,"multi":multi,"historical_quarter":quarter,"featured":featured}
 

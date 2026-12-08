@@ -7,7 +7,7 @@ import directory from '../../data/department_directory.json';
 
 type NavItem=[string,string,string,LucideIcon];
 const citizen:NavItem[]=[
- ['home','Home','होम',House],['report','Report an Issue','शिकायत दर्ज करें',FilePenLine],['history','My Complaints','मेरी शिकायतें',FileSearch],['locations','Incident Map','घटना मानचित्र',MapPinned],['messages','Messages','संदेश',MessagesSquare],['samman','Jan Samman','जन सम्मान',Award],['profile','My Profile','मेरी प्रोफ़ाइल',CircleUserRound],['help','Help and Support','सहायता',BookOpen]
+ ['home','Home','होम',House],['report','Report an Issue','शिकायत दर्ज करें',FilePenLine],['history','My Complaints','मेरी शिकायतें',FileSearch],['locations','Incident Map','घटना मानचित्र',MapPinned],['messages','Chat / JanVaani','चैट / जनवाणी',MessagesSquare],['samman','Jan Samman','जन सम्मान',Award],['profile','My Profile','मेरी प्रोफ़ाइल',CircleUserRound],['help','Help and Support','सहायता',BookOpen]
 ];
 const staffNav:NavItem[]=[
  ['overview','Overview','अवलोकन',LayoutDashboard],['priority','Assigned Incidents','आवंटित घटनाएँ',ClipboardList],['orchestrator','Response Orchestrator','कार्रवाई समन्वय',SlidersHorizontal],['map','Incident Map','घटना मानचित्र',MapPinned],['messages','Messages','संदेश',MessagesSquare],['authorities','Departments','विभाग',Landmark],['analytics','Performance and Analytics','प्रदर्शन और विश्लेषण',ChartNoAxesCombined],['reports','Reports and Audit','रिपोर्ट और ऑडिट',FileBarChart2]
@@ -29,7 +29,7 @@ export function PortalShell({segment,onLogout,children,reset,exercise}:{exercise
   useEffect(()=>{const check=()=>setOnline(navigator.onLine);window.addEventListener('online',check);window.addEventListener('offline',check);return()=>{window.removeEventListener('online',check);window.removeEventListener('offline',check);};},[]);
   useEffect(()=>{drawer.current?.close();},[segment,staff]);
   const items=staff?staffNav.filter(([key])=>!stateOnly.has(key)||staff.role==='reviewer'):citizen;
-  const parent=staff?(Object.keys(groups).find(k=>groups[k].some(([route])=>route===segment))||(['rooms','updates','relay'].includes(segment)?'messages':segment)):segment;
+  const parent=staff?(Object.keys(groups).find(k=>groups[k].some(([route])=>route===segment))||(['rooms','updates','relay'].includes(segment)?'messages':segment)):(segment==='janvaani'?'messages':segment);
   const active=items.find(([id])=>id===parent);
   const account=staff?(staff.role==='desk'?staff.identity:staff.role==='reviewer'?t('State reviewer','राज्य समीक्षक'):t('Central officer','केंद्रीय अधिकारी')):t('Citizen','नागरिक');
   const subtitle=staff?(directory.departments.find(d=>d.id===staff.department)?.name||t('Verified staff','सत्यापित कर्मचारी')):t('Personal workspace','निजी कार्यक्षेत्र');

@@ -62,7 +62,10 @@ class Workspaces(unittest.TestCase):
 
     def test_assignment_notification_and_ack(self):
         from server.notifications import deliver
-        cid=self.report("The water pipe is broken near the school.")
+        pending=self.report("The water pipe is broken near the school.")
+        unassigned=self.c.get("/api/officer/notifications",headers=self.headers).json()[0]
+        self.assertEqual((unassigned["case_id"],unassigned["department"],unassigned["state"]),(pending,None,"in_app_only"))
+        cid=self.report("Water leaking at the library gate.")
         with patch.dict(os.environ,TRIVENI_SMTP_HOST=""):
             while deliver():pass
         notices=self.c.get("/api/officer/notifications",headers=self.headers).json()

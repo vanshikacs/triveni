@@ -2,6 +2,9 @@
 import io
 import os
 import wave
+import sqlite3
+from pathlib import Path
+from contextlib import closing
 from playwright.sync_api import expect, sync_playwright
 from e2e_phase2 import register_report, run_browser
 
@@ -22,7 +25,17 @@ def check(url,db,officer,reviewer):
                 expect(p.locator("main")).to_have_attribute("data-route",route)
                 expect(p.locator("main h1").first).to_be_visible()
         page.goto(url)
-        visit_menu(page,{"Home":"home","Report an Issue":"report","My Complaints":"history","Incident Map":"locations","Messages":"messages","Jan Samman":"samman","My Profile":"profile","Help and Support":"help"})
+        visit_menu(page,{"Home":"home","Report an Issue":"report","My Complaints":"history","Incident Map":"locations","Chat / JanVaani":"messages","Jan Samman":"samman","My Profile":"profile","Help and Support":"help"})
+        page.goto(url+"/#janvaani")
+        expect(page.get_by_role("heading",name="Complaint conversations")).to_be_visible()
+        expect(page.get_by_role("heading",name="Report and Track on WhatsApp")).to_be_visible()
+        page.set_viewport_size({"width":390,"height":844})
+        expect(page.get_by_role("heading",name="Complaint conversations")).to_be_hidden()
+        page.get_by_role("navigation",name="Communication workspace").get_by_role("link",name="Chat",exact=True).click()
+        expect(page.get_by_role("heading",name="Complaint conversations")).to_be_visible()
+        expect(page.get_by_role("heading",name="Report by Telephone")).to_be_hidden()
+        page.set_viewport_size({"width":1440,"height":900})
+        page.goto(url+"/#help")
         page.get_by_label("Search help").fill("receipt")
         expect(page.get_by_text("Where can I track or reopen my complaint?")).to_be_visible()
         page.get_by_text("Report a technical problem",exact=True).click()
@@ -76,6 +89,29 @@ def check(url,db,officer,reviewer):
         desk.get_by_role("button",name="Private Complaint Conversation",exact=False).click()
         desk.get_by_role("button",name="Play audio reply").click()
         expect(desk.locator(".thread audio")).to_be_visible()
+        desk.get_by_role("button",name="Department Updates",exact=False).click()
+        desk.get_by_label("Incident update").fill("The water desk reviewed the fictional library report.")
+        desk.get_by_role("button",name="Post",exact=True).click()
+        expect(desk.locator(".thread")).to_contain_text("Message saved.")
+        page.goto(url+"/#messages/"+ref)
+        expect(page.locator(".thread")).to_contain_text("reviewed the fictional library report")
+        desk.goto(url+"/#desk/"+ref)
+        desk.get_by_text("Department PDF and delivery history",exact=True).click()
+        with desk.expect_download() as download:
+            desk.get_by_role("button",name="Download PDF",exact=True).first.click()
+        assert Path(download.value.path()).read_bytes().startswith(b"%PDF-")
+        with desk.expect_popup() as preview:
+            desk.get_by_role("button",name="View PDF",exact=True).first.click()
+        preview.value.wait_for_url("blob:**")
+        preview.value.close()
+        with closing(sqlite3.connect(db)) as store:
+            record=store.execute("SELECT json_extract(current,'$.suggested_department'),run_info FROM triage_cases WHERE id=?",(ref,)).fetchone()
+            assert record[0]=="TRV-water-urban" and record[1]
+            assert store.execute("SELECT count(*) FROM notice_briefs n JOIN notification_outbox o ON o.id=n.notice_id WHERE o.case_id=?",(ref,)).fetchone()[0]
+        desk.goto(url+"/#reports")
+        with desk.expect_download() as summary:
+            desk.get_by_role("button",name="Download summary PDF",exact=True).click()
+        assert Path(summary.value.path()).read_bytes().startswith(b"%PDF-")
         desk.goto(url+"/#health")
         expect(desk.locator("main")).to_contain_text("Technical problem reports")
         expect(desk.locator("main")).to_contain_text("TECH-")

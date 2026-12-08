@@ -60,10 +60,12 @@ def read_desk(body:Mark,authorization:str=Header(default="")):
 @router.post("/officer/notifications/{nid}/retry")
 def retry(nid:int,authorization:str=Header(default="")):
     actor=staff(authorization)
+    from .cases import profile
+    if profile(actor)=="auditor":raise HTTPException(403,"Delivery retries require operational staff access.")
     with connection(True) as db:
         row=db.execute("SELECT * FROM notification_outbox WHERE id=?",(nid,)).fetchone()
         if not row or not can_read(db,actor,row):raise HTTPException(404,"Notification unavailable.")
-        if row["state"] not in {"failed","provider_bounced"}:raise HTTPException(409,"Only failed deliveries can be retried.")
+        if row["state"] not in {"failed","provider_bounced","awaiting_email_configuration"}:raise HTTPException(409,"Retry a failed delivery or configure email for an in-app notice first.")
         db.execute("UPDATE notification_outbox SET state='retry',attempts=0,next_at=0 WHERE id=?",(nid,))
         audit(db,row["case_id"],"notification_retried",actor,evidence_refs=["notification:"+str(nid)])
     return {"state":"retry"}

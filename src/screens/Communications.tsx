@@ -6,7 +6,7 @@ import { dateTime, human, useTask } from '../lib/workflow';
 import { useInterface } from '../lib/interface';
 import { useCaseDirectory } from '../lib/caseDirectory';
 import { departmentName } from '../lib/vera';
-import { AudioCapture } from './JanVaani';
+import JanVaani, { AudioCapture } from './JanVaani';
 import { readPhoto } from '../lib/workflow';
 const Room = lazy(() => import('./RelayRoom'));
 const labels = {
@@ -331,11 +331,12 @@ export function Communications({
     </section>
   );
 }
-export default function Messages({ chosen, room = false }: { chosen?: string; room?: boolean }) {
-  const { staff } = useInterface(),
+export default function Messages({ chosen, room = false, gateway = false, jury = false }: { chosen?: string; room?: boolean; gateway?: boolean; jury?: boolean }) {
+  const { staff, locale } = useInterface(),
     { rows, busy, error, retry } = useCaseDirectory(staff?.token);
   const [query, search] = useState(''),
     [counts, setCounts] = useState<Record<string, number>>({});
+  const [previews,setPreviews]=useState<Record<string,{note:string;at:number}>>({});
   const [desktop, setDesktop] = useState(() => matchMedia('(min-width: 900px)').matches);
   useEffect(() => {
     const query = matchMedia('(min-width: 900px)'),
@@ -349,7 +350,7 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
     (linked.length === 1 ? linked[0] : !chosen && desktop ? rows[0] : undefined);
   const candidates = linked.length > 1 && !selected ? linked : rows;
   const matches = candidates.filter((r) =>
-    [r.id, r.incident, r.title, departmentName(r.department)]
+    [r.id, r.incident, r.title, departmentName(r.department),previews[r.id]?.note,r.workStatus||r.status]
       .join(' ')
       .toLowerCase()
       .includes(query.toLowerCase()),
@@ -361,6 +362,10 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
         if (!active) return;
         try {
           const d = await request<Thread>('/cases/' + r.id + '/communications', r.headers);
+          if (active) {
+            const last=Object.values(d.channels).flat().sort((a,b)=>b.at-a.at || b.id-a.id)[0];
+            if(last)setPreviews(p=>({...p,[r.id]:{note:last.note,at:last.at}}));
+          }
           if (active)
             setCounts((p) => ({ ...p, [r.id]: Object.values(d.unread).reduce((a, b) => a + b, 0) }));
         } catch {
@@ -377,8 +382,13 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
   }, [rows]);
   return (
     <section className="citizen-page workspace-page">
-      <h1>Messages</h1>
-      {!staff&&<a className="quiet-btn" href="#janvaani">Telephone and WhatsApp assistance</a>}
+      <h1>{staff?'Messages':locale==='hi'?'चैट / जनवाणी':'Chat / JanVaani'}</h1>
+      {!staff&&<nav className="channel-mobile-tabs" aria-label="Communication workspace">
+        <a aria-current={!gateway?'page':undefined} href={'#messages'+(chosen?'/'+chosen:'')}>Chat</a>
+        <a aria-current={gateway?'page':undefined} href={'#janvaani'+(chosen?'/'+chosen:'')}>JanVaani</a>
+      </nav>}
+      <div className={staff?'staff-mail':('channel-layout '+(gateway?'show-gateway':'show-chat'))}><div className="channel-chat">
+      {!staff&&<h2>Complaint conversations</h2>}
       {busy && <p role="status">Loading conversations…</p>}
       {error && (
         <p role="alert">
@@ -405,7 +415,9 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
               href={'#messages/' + r.id + (room ? '/room' : '')}
             >
               <strong>{human(r.title)}</strong>
-              <small>{r.id}</small>
+              <small>{r.id.slice(0,3)+r.id.slice(-8)} · {departmentName(r.department)}</small>
+              <small>{human(r.workStatus||r.status)}</small>
+              {previews[r.id]&&<small className="chat-snippet">{previews[r.id].note} · {dateTime(previews[r.id].at)}</small>}
               {counts[r.id] > 0 && <b>{counts[r.id]} unread</b>}
             </a>
           ))}
@@ -439,17 +451,15 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
           <details
             className="mail-details"
             key={selected.id}
-            open={window.matchMedia('(min-width: 900px)').matches}
+
           >
             <summary>Incident details</summary>
             <strong>{human(selected.title)}</strong>
-            <p>{human(selected.status)}</p>
+            <p>{human(selected.workStatus||selected.status)}</p>
             <p>{departmentName(selected.department)}</p>
-            <small>
-              {selected.id}
-              <br />
-              {selected.incident}
-            </small>
+            <p>{selected.priority || 'Severity awaiting review'}{selected.received ? ' · '+Math.max(0,Math.floor((Date.now()/1000-selected.received)/3600))+' hours since receipt' : ''}</p>
+            <details><summary>Full references</summary><small>{selected.id}<br/>{selected.incident}</small></details>
+            {!selected.supporting&&<StatusAudio cid={selected.id} headers={selected.headers}/>}
             {!selected.supporting && (
               <>
                 <a href={(staff ? '#desk/' : '#history/') + selected.id}>Complaint timeline and evidence</a>
@@ -460,7 +470,8 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
             )}
           </details>
         )}
-      </div>
+      </div></div>
+      {!staff&&<JanVaani caseId={selected?.id} receipt={selected?.headers['X-Case-Token']} jury={jury}/>}</div>
     </section>
   );
 }

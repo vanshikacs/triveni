@@ -1,7 +1,7 @@
 """Run the real application on loopback with a new, isolated fictional recording database."""
 import argparse
 import asyncio
-from contextlib import closing
+from contextlib import closing, ExitStack
 import json
 import os
 from pathlib import Path
@@ -29,19 +29,45 @@ def installed_voices():
         except HTTPException:pass
     return voices
 
-def run(port):
+def run(port, workspace=None, seed_only=False):
     import uvicorn
     from fastapi import FastAPI, Request, HTTPException
     from starlette.responses import Response
     from starlette.middleware.trustedhost import TrustedHostMiddleware
-    with tempfile.TemporaryDirectory(prefix="triveni-fictional-") as root:
+    if os.getenv("RAILWAY_ENVIRONMENT_ID") or os.getenv("RAILWAY_PROJECT_ID"):
+        raise SystemExit("The jury launcher is restricted to local fictional workspaces.")
+    if seed_only and not workspace:
+        raise SystemExit("--seed-only requires --workspace.")
+    with ExitStack() as stack:
+        scratch=Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="triveni-fictional-")))
+        root=scratch
+        if workspace:
+            root=Path(workspace).expanduser().resolve()
+            marker=root/"triveni-jury-v1"
+            if root.exists() and any(root.iterdir()) and not (marker.is_file() and marker.read_text()=="fictional"):
+                raise SystemExit("Choose a new or previously initialized jury workspace.")
+            if os.getenv("TRIVENI_DATA_DB") and Path(os.environ["TRIVENI_DATA_DB"]).resolve().is_relative_to(root):
+                raise SystemExit("Choose a workspace separate from the configured application database.")
+            root.mkdir(parents=True,exist_ok=True,mode=0o700)
+            if not marker.exists():marker.write_text("fictional")
+            lock=stack.enter_context(closing(sqlite3.connect(root/"workspace.lock",timeout=0)))
+            try:lock.execute("BEGIN EXCLUSIVE")
+            except sqlite3.OperationalError:raise SystemExit("This jury workspace is already open.")
+
         path=Path(root)/"recording.sqlite3";baseline=Path(root)/"baseline.sqlite3"
         # Never inherit live accounts, webhooks, recipients or AI provider credentials.
         for k in tuple(os.environ):
             if k.startswith(("TRIVENI_","AGORA_","OPENAI_","ANTHROPIC_","TWILIO_","WHATSAPP_")):os.environ.pop(k)
-        officer,reviewer,password,water=[secrets.token_urlsafe(36) for _ in range(4)]
-        os.environ.update(TRIVENI_DATA_DB=str(path),TRIVENI_SERVE_WEB="1",TRIVENI_DEMO_MODE="1",
-            TRIVENI_DEMO_SECRET=secrets.token_hex(32),TRIVENI_OFFICER_TOKEN=officer,TRIVENI_REVIEWER_TOKEN=reviewer,
+        for k in ("PUBLIC_BASE_URL","META_APP_SECRET"):os.environ.pop(k,None)
+        seed_path=scratch/"new-seed.sqlite3"
+        if baseline.exists():
+            with closing(sqlite3.connect(baseline)) as stored:
+                password,secret,scene_json=stored.execute("SELECT password,secret,scenes FROM local_jury_seed").fetchone()
+            scenes=json.loads(scene_json)
+        else:password,secret=secrets.token_urlsafe(36),secrets.token_hex(32)
+        officer,reviewer,water=[secrets.token_urlsafe(36) for _ in range(3)]
+        os.environ.update(TRIVENI_DATA_DB=str(path if baseline.exists() else seed_path),TRIVENI_SERVE_WEB="1",TRIVENI_DEMO_MODE="1",
+            TRIVENI_DEMO_SECRET=secret,TRIVENI_OFFICER_TOKEN=officer,TRIVENI_REVIEWER_TOKEN=reviewer,
             TRIVENI_DESK_ACCOUNTS=json.dumps({"exercise_water":{"token":water,"department":"TRV-water-rural"}}))
         import time
         directory=Path(root)/"exercise-facilities.json"
@@ -60,10 +86,23 @@ def run(port):
         from server.main import app as real_app, lifespan
         from server import accounts, cases
         from server.showcase_fixture import populate
-        scenes=asyncio.run(populate(password))
         def copy_db(source,target):
             with closing(sqlite3.connect(source)) as src,closing(sqlite3.connect(target)) as dst:src.backup(dst)
-        copy_db(path,baseline)
+        if not baseline.exists():
+            scenes=asyncio.run(populate(password))
+            with closing(sqlite3.connect(seed_path)) as seeded:
+                seeded.execute("CREATE TABLE local_jury_seed(password TEXT,secret TEXT,scenes TEXT)")
+                seeded.execute("INSERT INTO local_jury_seed VALUES(?,?,?)",(password,secret,json.dumps(scenes)))
+                seeded.commit()
+            copy_db(seed_path,root/"baseline.pending")
+            os.replace(root/"baseline.pending",baseline)
+        if not path.exists():
+            copy_db(baseline,root/"recording.pending")
+            os.replace(root/"recording.pending",path)
+        os.environ["TRIVENI_DATA_DB"]=str(path)
+        if seed_only:
+            print(f"Ready: {len(scenes['featured'])} featured incidents in the isolated workspace.",flush=True)
+            return
         real_app.state.jury_workspace=True
         real_app.state.local_voices=installed_voices()
         real_app.state.render_voice=render_voice
@@ -97,5 +136,8 @@ def run(port):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=5174)
-    run(parser.parse_args().port)
+    parser.add_argument("--workspace",help="Dedicated local directory for the fictional jury database")
+    parser.add_argument("--seed-only",action="store_true")
+    args=parser.parse_args()
+    run(args.port,args.workspace,args.seed_only)
 

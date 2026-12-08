@@ -14,7 +14,7 @@ const Help=lazy(()=>import('./screens/Support')), Locations=lazy(()=>import('./s
 import './screens/experience.css';
 import './screens/recognition.css';
 const CitizenMessages=lazy(()=>import('./screens/Communications'));
-const VeraWorkspace=lazy(()=>import('./screens/VeraWorkspace')), JanVaani=lazy(()=>import('./screens/JanVaani')), Oversight=lazy(()=>import('./screens/Oversight'));
+const VeraWorkspace=lazy(()=>import('./screens/VeraWorkspace')), Oversight=lazy(()=>import('./screens/Oversight'));
 const Jury=lazy(()=>import('./screens/Jury')), Impact=lazy(()=>import('./screens/Impact'));
 
 const Report=lazy(()=>import('./screens/Report')), Department=lazy(()=>import('./screens/Department')), CaseQueue=lazy(()=>import('./screens/CaseQueue'));
@@ -68,7 +68,7 @@ export default function App(){
   useEffect(()=>{document.documentElement.lang=locale;},[locale]);
   useEffect(()=>{document.documentElement.dataset.large=String(localStorage.getItem('triveni-large_text')==='true');document.documentElement.dataset.motion=String(localStorage.getItem('triveni-reduce_motion')==='true');document.documentElement.dataset.theme=localStorage.getItem('triveni-theme')||'light';},[]);
   useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
-  type Scenes={active:Ticket;multi:Ticket;historical_quarter:string};
+  type Scenes={active:Ticket;multi:Ticket;historical_quarter:string;featured?:(Ticket&{slug:string;title:string})[]};
   const [showcase,setShowcase]=useState<Scenes|null>(null),[exerciseError,setExerciseError]=useState('');
   const [workspace,setWorkspace]=useState<WorkspaceKind>('checking');
   useEffect(()=>{let active=true;
@@ -76,7 +76,7 @@ export default function App(){
       if(!active)return;
       setWorkspace(h.fictional_workspace?'demo':'staff');
       if(h.fictional_workspace)void request<Scenes&{token:string}>('/showcase/enter/citizen',{},{}).then(s=>{
-        if(active){sessionStorage.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);setShowcase(s);}
+        if(active){sessionStorage.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);s.featured?.forEach(remember);setShowcase(s);}
       }).catch(()=>{});
     }).catch(()=>{if(active)setWorkspace('unavailable');});return()=>{active=false;};
   },[]);
@@ -91,11 +91,11 @@ export default function App(){
   if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale} workspace={workspace}/>;
   else if(stateOnly.has(seg)&&staff?.role!=='reviewer')screen=<section className="citizen-page"><h1>State reviewer access required</h1><a href="#desk">Open department workspace</a></section>;
   else if(seg==='vera'||seg==='exercise')screen=<VeraWorkspace view={param||'overview'} chosen={incident} demo/>;
-  else if(['messages','updates','rooms','relay'].includes(seg))screen=<CitizenMessages chosen={param} room={seg==='rooms'||seg==='relay'||incident==='room'}/>;
+  else if(['messages','updates','rooms','relay'].includes(seg))screen=<CitizenMessages chosen={param} jury={workspace==='demo'} room={seg==='rooms'||seg==='relay'||incident==='room'}/>;
   else if(seg==='map'&&staff)screen=<section className="citizen-page workspace-page"><Geography token={staff.token} initial={param}/></section>;
   else if(staff&&isSection(seg))screen=<VeraWorkspace view={seg} chosen={param} demo={false}/>;
   else if(seg==='desk'||seg==='fieldmap'||seg==='priority'||seg==='orchestrator'||seg==='relay'||seg==='map')screen=<Department key={seg+'/'+(param||'')} mode={seg==='fieldmap'?'map':seg} initialCase={param} token={staff!.token}/>;
-  else if(seg==='janvaani')screen=<JanVaani/>;
+  else if(seg==='janvaani')screen=<CitizenMessages chosen={param} jury={workspace==='demo'} gateway/>;
   else if(seg==='performance')screen=<section className="citizen-page"><h1>Department performance</h1><Performance/></section>;
   else if(seg==='inspections'||seg==='evaluation')screen=<Oversight key={seg+'/'+(param||'')} initialQuarter={param} view={seg} token={staff!.token}/>;
   else if(seg==='state')screen=<State token={staff!.token}/>;
@@ -116,6 +116,7 @@ export default function App(){
   else screen=<CitizenHome/>;
   const demoReset=legacy?<button onClick={()=>ask({title:'Reset the demo?',body:<p>Restore the fictional walkthrough in this browser.</p>,confirm:'Reset demo',tone:'danger',onConfirm:()=>{reset();navigate('/');toast({tone:'success',text:'Demo reset. Simulated data restored.'});}})}>Reset demo</button>:null;
   return <InterfaceContext.Provider value={{locale,setLocale,staff}}><PortalShell key={(staff?.identity||'public')+(workspace==='demo'?'-exercise':'')} segment={seg} onLogout={logout} reset={demoReset} exercise={showcase&&<aside className="recording-banner"><details><summary>Demo environment</summary><div>
+    {showcase.featured?.map(scene=><a key={scene.slug} href={(staff?'#desk/':'#history/')+pathFor(scene).slice(7)}>{scene.title}</a>)}
     <a href={'#history/'+pathFor(showcase.active).slice(7)}>Repair receipt</a><a href={'#history/'+pathFor(showcase.multi).slice(7)}>Split tickets</a>
     <button onClick={()=>void demoRole('water')}>Water desk</button><button onClick={()=>void demoRole('supervisor')}>Exercise supervisor</button>
     <button onClick={()=>{logout();location.hash='#samman';}}>Citizen view</button>
