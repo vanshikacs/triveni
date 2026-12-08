@@ -21,23 +21,13 @@ from .cases import Intake, owner, row_for
 from .operations import Form
 from twilio.request_validator import RequestValidator
 from starlette.datastructures import FormData
+from .whatsapp_config import configured_sender, mode, origin
 
 router=APIRouter(prefix="/api/janvaani/twilio")
 BASE="/api/janvaani/twilio"
 STATES={"accepted":1,"queued":1,"sending":2,"sent":3,"delivered":4,"read":5,"failed":4,"undelivered":4}
 UPDATES={"department_recommended","assignment_accepted","clarification_requested","department_update","status_updated","resolution_submitted","complaint_reopened","overdue_review","channel_registered","staff_message","department_transferred","citizen_feedback_received","feedback_requested","officer_assigned"}
-def origin():
-    return (os.getenv("PUBLIC_BASE_URL") or os.getenv("TRIVENI_PUBLIC_ORIGIN") or "").rstrip("/")
-def configured_sender():
-    value = (os.getenv("TWILIO_WHATSAPP_FROM") or os.getenv("TWILIO_WHATSAPP_NUMBER") or "").strip()
-    number = value.removeprefix("whatsapp:")
-    return "whatsapp:"+number if re.fullmatch(r"\+[1-9]\d{6,14}",number) else ""
 
-def mode():
-    value=os.getenv("TRIVENI_WHATSAPP_MODE","")
-    ready=(configured_sender() and os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN")
-           and len(os.getenv("TRIVENI_CHANNEL_SECRET",""))>=32 and origin().startswith("https://"))
-    return value if ready and value in {"sandbox","production"} else "unconfigured"
 
 def vault():
     return Fernet(base64.urlsafe_b64encode(hmac.digest(provider_secret().encode(),b"twilio-channel-storage","sha256")))

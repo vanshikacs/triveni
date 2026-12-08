@@ -53,6 +53,33 @@ Set backend variables in **production → triveni → Variables**. Use the exist
 | Test email | `TRIVENI_SMTP_HOST`, `TRIVENI_SMTP_PORT` (STARTTLS, usually 587), verified `TRIVENI_SMTP_FROM`, provider-issued `TRIVENI_SMTP_USER` and `TRIVENI_SMTP_PASSWORD`, and a consenting `TRIVENI_SMTP_SANDBOX_TO`. Set `TRIVENI_GOV_EMAIL_AUTHORIZED=0` and leave `TRIVENI_APPROVED_DESK_EMAILS={}` for the hackathon. |
 | Reminders and delivery | `TRIVENI_REMINDER_HOURS=24` controls repeat overdue notices; optional `TRIVENI_DEPARTMENT_SUMMARY_DAYS` enables completed UTC reporting intervals of 1–366 days (`0` disables). `TRIVENI_DELIVERY_WEBHOOK_SECRET` authenticates a configured email delivery-confirmation bridge. |
 
+### Diagnose a deployment that reports WhatsApp unconfigured
+
+In the deployed `a6f5480` release, `server.twilio_wa.mode()` requires all six checks to pass. The configured mode must be exactly `sandbox` or `production`. Both the Account SID and Auth Token must contain a value. The raw channel secret must be at least 32 characters. The selected sender must normalize to a valid WhatsApp number, and the selected origin must start with `https://`. That release chooses each primary variable before trimming whitespace and only considers the two explicit origin settings. [Deployed backend source](https://github.com/vanshikacs/triveni/blob/a6f5480b0a824894b28dd6131a3ccd9bdb8c47ab/server/twilio_wa.py#L29-L40)
+
+After deploying the change to the production service, run this command in its running container (Railway SSH). The command uses the same configuration checks as the public status endpoint. It prints variable names, presence and validation states, the selected source names, blocking settings and the deployed Git commit when available. Exit code 0 means the configuration passed. Exit code 1 means a configuration check failed.
+
+```sh
+python -m server.whatsapp_config
+```
+
+From the repository on Windows, run `.\.venv\Scripts\python.exe -m server.whatsapp_config --env-file .env` to check local defaults. Process variables take precedence. The word `present` means a value passed local validation. Twilio verifies the account/token pairing and sender ownership when a request reaches the provider.
+
+| Required check | Accepted configuration |
+|---|---|
+| Account | `TWILIO_ACCOUNT_SID` starts with `AC` followed by 32 hexadecimal characters. Use the Account SID that owns the Sandbox. |
+| Authentication | `TWILIO_AUTH_TOKEN` is that account’s Auth Token, supplied as printable ASCII without whitespace. |
+| Sender | `TWILIO_WHATSAPP_FROM` takes precedence over `TWILIO_WHATSAPP_NUMBER`. Use a plus sign and 7–15 digits starting with a nonzero digit, optionally prefixed with `whatsapp:`. For the Twilio Sandbox the sender is `whatsapp:+14155238886`. |
+| Mode | Set `TRIVENI_WHATSAPP_MODE=sandbox` for the Sandbox. The other supported mode is `production` for an approved sender. The backend trims surrounding whitespace and accepts either letter case. |
+| Channel identity | `TRIVENI_CHANNEL_SECRET` contains at least 32 characters and some non-whitespace content. Retain the exact existing secret for encrypted addresses and receipt ownership. |
+| Callback origin | Set both `PUBLIC_BASE_URL` and `TRIVENI_PUBLIC_ORIGIN` to `https://triveni-production.up.railway.app`. WhatsApp uses the first nonblank setting in that order. Use an HTTPS origin with just the host, optional port and optional trailing slash. |
+
+When both origin settings are blank, the backend can use the service’s `RAILWAY_PUBLIC_DOMAIN` in a Railway environment. An invalid nonblank primary setting is reported as a blocker. The signature validator reconstructs the external URL using the selected origin, the request path and the original query string. Use the same public hostname in Twilio Console. [Railway-provided variables](https://docs.railway.com/variables/reference)
+
+The Sandbox join instruction controls what the portal displays to the tester. The two template SIDs apply to eligible outbound messages outside the customer-service window. Telephone, SMTP, AI, Meta WhatsApp and frontend settings are independent of the Twilio WhatsApp mode. A successful test on your laptop checks only your laptop’s environment.
+
+After the release, compare the diagnostic’s `deployed_commit` with the intended GitHub commit. Open the public status endpoint and confirm `mode` is `sandbox` and `open_url` points to the configured sender. Then join the Sandbox and test one inbound and one outbound message with a consenting tester. [Live status](https://triveni-production.up.railway.app/api/janvaani/twilio/status) · [Citizen messages](https://triveni-production.up.railway.app/#messages)
+
 ## Connect and verify WhatsApp or Voice
 
 1. In Twilio Console, open **Messaging → Try it out → Send a WhatsApp message** for a sandbox. Copy the displayed sender and join instruction; have the consenting tester send the instruction from their own WhatsApp account. For production, open **Messaging → Senders → WhatsApp Senders** and verify the approved sender for this same Account SID. [Twilio sandbox setup](https://www.twilio.com/docs/whatsapp/sandbox)
@@ -65,6 +92,7 @@ Set backend variables in **production → triveni → Variables**. Use the exist
 | Endpoint | Public HTTPS URL |
 |---|---|
 | WhatsApp inbound, POST | `https://triveni-production.up.railway.app/api/janvaani/twilio/inbound` |
+| Private website receipt claim, POST (called by the portal with the one-time code) | `https://triveni-production.up.railway.app/api/janvaani/twilio/claim` |
 | Per-message status callback, POST | `https://triveni-production.up.railway.app/api/janvaani/twilio/delivery?job=<outbox-id>&ref=<generated-lease>` |
 | Telephone intake, POST | `https://triveni-production.up.railway.app/api/janvaani/telephone` |
 | Email delivery-confirmation bridge, POST | `https://triveni-production.up.railway.app/api/officer/notifications/delivery-confirmation` |
@@ -90,4 +118,4 @@ The browser check submits a fresh complaint, checks its receipt and map, plays a
 
 For release, back up the existing volume consistently and record the service’s current deployment and database path. Apply the approved commit through the existing Dockerfile service. Check the JSON health response, confirm the existing receipt still opens, and repeat after a restart. Keep jury seeding on a separate local workspace. [Railway release procedure](../DEPLOYMENT.md)
 
-The public production API reported healthy with AI configured and WhatsApp unconfigured. Its OpenAPI schema included both WhatsApp POST routes. The local Twilio account check returned active; the sender lookup returned HTTP 401. Provider approval, sandbox membership and the console's actual webhook setting remain unverified. The signed WhatsApp, Voice, callback and SMTP exercises used isolated transports. A provisioned recipient and mailbox are required to verify external delivery.
+The production OpenAPI schema for commit `a6f5480` included the WhatsApp inbound, delivery and private receipt-claim POST routes. The service reported healthy and its WhatsApp status was `unconfigured`. The signed WhatsApp, Voice, callback and SMTP exercises used isolated transports. Live sender ownership, Sandbox membership, the Console webhook and external delivery require a provider-side check.

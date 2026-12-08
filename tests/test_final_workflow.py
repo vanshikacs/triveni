@@ -368,7 +368,8 @@ class FinalWorkflow(unittest.TestCase):
         acct="AC"+"a"*32;token="fixture-key";sender="whatsapp:+12025550101";to="whatsapp:+12025550102"
         # This test drives the queue through its mock transport. Keep the lifespan worker from racing it.
         with patch.object(wa,"drain",new_callable=AsyncMock), patch.dict(os.environ,TWILIO_ACCOUNT_SID=acct,TWILIO_AUTH_TOKEN=token,TWILIO_WHATSAPP_FROM=to,TRIVENI_CHANNEL_SECRET="k"*40,
-                        TRIVENI_WHATSAPP_MODE="sandbox",PUBLIC_BASE_URL="https://exercise.example"):
+                        TRIVENI_WHATSAPP_MODE="sandbox", PUBLIC_BASE_URL="", TRIVENI_PUBLIC_ORIGIN="",
+                        RAILWAY_ENVIRONMENT_ID="test-env", RAILWAY_PUBLIC_DOMAIN="exercise.example"):
             requests=[]
             def transport(req):
                 requests.append(parse_qs(req.content.decode()))
@@ -397,6 +398,7 @@ class FinalWorkflow(unittest.TestCase):
                 cid=r[0]["id"]
             self.assertIn(cid,requests[-1]["Body"][0])
             url=urlsplit(requests[-1]["StatusCallback"][0]);callback=url.path+"?"+url.query
+            self.assertEqual((url.scheme, url.netloc), ("https", "exercise.example"))
             fields=dict(AccountSid=acct,MessageSid="SM"+format(len(requests),"032x"),MessageStatus="delivered")
             self.assertEqual(signed(callback,fields).status_code,204)
             self.assertEqual(signed(callback,dict(fields,MessageStatus="queued")).status_code,204)
