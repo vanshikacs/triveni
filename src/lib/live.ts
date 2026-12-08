@@ -81,8 +81,8 @@ export function useReceipt(enabled: boolean) {
     if(active.current) setRecord(r);
   }
   return {record, busy, error, ticket,
-    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>, emergency=false) => run(async () => {
-      const t = ticket ?? {request_id:crypto.randomUUID(), token:crypto.randomUUID()+crypto.randomUUID()};
+    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>, emergency=false,previewTicket?:Ticket) => run(async () => {
+      const t = ticket ?? previewTicket ?? {request_id:crypto.randomUUID(), token:crypto.randomUUID()+crypto.randomUUID()};
       sessionStorage.setItem(ticketKey,JSON.stringify(t)); setTicket(t);
       const r = await request<LiveCase>('/cases',headersFor(t),{request_id:t.request_id,text,location,location_id,emergency});
       remember(t);

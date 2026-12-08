@@ -1,7 +1,7 @@
 """A mobile eyewitness and a separate authorized desk use the compiled app and disposable SQLite."""
 import os
 from playwright.sync_api import expect,sync_playwright
-from e2e_phase2 import run_browser
+from e2e_phase2 import register_report, run_browser
 
 def check(url,db,officer,reviewer):
     with sync_playwright() as pw:
@@ -17,7 +17,7 @@ def check(url,db,officer,reviewer):
         citizen.locator("#complaint").fill("Road accident. Two passengers are injured at the fictional market.")
         citizen.locator("#lgd-location").select_option("municipal_corporation-249234")
         citizen.locator("#loc").fill("Exercise market GPS 26.85, 80.95 (reported accuracy ±8 m)")
-        citizen.get_by_role("button",name="शिकायत भेजें").click()
+        register_report(citizen)
         expect(citizen.get_by_text("Possible immediate danger.",exact=False)).to_be_visible()
         expect(citizen.get_by_role("heading",name="Incident assessment")).to_be_visible()
         desk.goto(url+"/#map")

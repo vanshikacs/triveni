@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from hashlib import sha256
+from dataclasses import asdict
 import hmac
 import json
 import os
@@ -16,9 +17,9 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from .datasets import database_path
-from .intelligence import Category, Urgency, VERSION, desks, deterministic, features, incident_candidates, locations, resolve, safety, ASSETS
+from .intelligence import Extraction, Category, Urgency, VERSION, desks, deterministic, features, incident_candidates, locations, resolve, safety, ASSETS
 from .model import Run, assess
-from .observations import distance, pin, reports as observations
+from .observations import affected_count, distance, pin, reports as observations
 from .intelligence import DANGER,norm
 
 request_ref = ContextVar("triveni_request_ref",default=None)
@@ -91,6 +92,7 @@ def initialize():
         db.executescript((Path(__file__).parent/"migrations/006_governance.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/007_workflow.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/008_experience.sql").read_text(encoding="utf8"))
+        db.executescript((Path(__file__).parent/"migrations/009_preview.sql").read_text(encoding="utf8"))
 
 
 def dump(value):
@@ -293,6 +295,47 @@ class Intake(BaseModel):
     location: str = Field(default="", max_length=300)
 
 
+def preview_input(body):
+    return dump([body.text,resolve(body.location_id,body.location),body.location,body.emergency])
+
+
+@router.post("/intake-preview")
+async def preview(body:Intake,x_case_token:str=Header(min_length=32,max_length=160)):
+    if body.location_id and body.location_id not in locations():
+        raise HTTPException(422,"Unknown administrative area.")
+    payload=preview_input(body)
+    rid=str(body.request_id)
+    now=time.time()
+    with connection(True) as db:
+        db.execute("DELETE FROM intake_previews WHERE expires<=?",(now,))
+        previous=db.execute("SELECT * FROM intake_previews WHERE id=?",(rid,)).fetchone()
+        if previous:
+            if previous["owner_hash"]!=digest(x_case_token) or previous["payload"]!=payload:
+                raise HTTPException(409,"Please start a new preview for the edited report.")
+            if previous["result"]:return preview_view(json.loads(previous["result"]),body)
+            if previous["lease_until"]>now:raise HTTPException(409,"Assessment in progress. Try again shortly.")
+        db.execute("""INSERT INTO intake_previews VALUES(?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET
+                    expires=excluded.expires,lease_until=excluded.lease_until""",
+                   (rid,digest(x_case_token),payload,now+86400,now+60))
+    loc=resolve(body.location_id,body.location)
+    try:
+        run=await assess(body.text,loc,body.location)
+    except Exception:
+        run=Run(deterministic(body.text,loc,body.location),None,"analysis_interrupted",0,None,0)
+    result=asdict(run);result["decision"]=run.decision.model_dump()
+    with connection(True) as db:
+        db.execute("UPDATE intake_previews SET result=? WHERE id=? AND lease_until=?",(dump(result),rid,now+60))
+    return preview_view(result,body)
+
+
+def preview_view(result,body):
+    decision=dict(result["decision"])
+    if body.emergency and decision["urgency"]!="P1":
+        decision.update(urgency="P1",emergency_indicators=["other_immediate_danger"])
+    return {"decision":decision,"normalized":norm(body.text),"fallback":result["fallback"],"model":result["model"],
+            "reported_people":affected_count(body.text),"rule_version":VERSION}
+
+
 class Correction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     revision: int = Field(ge=0)
@@ -390,10 +433,18 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
                    (lease, time.time()+45, cid))
         audit(db, cid, "analysis_started", "system", rule_version=VERSION,previous=row["stage"],decision="processing",
               reason="Analysis lease acquired.")
+        cached=None
+        if only_received:
+            preview_row=db.execute("SELECT * FROM intake_previews WHERE id=? AND expires>?",(row["receipt"],time.time())).fetchone()
+            received=db.execute("SELECT payload FROM triage_log WHERE case_id=? AND action='received' ORDER BY seq LIMIT 1",(cid,)).fetchone()
+            fingerprint=dump([row["text"],row["location_id"],row["location_label"],json.loads(received[0]).get("emergency",False)])
+            if preview_row and preview_row["owner_hash"]==row["owner_hash"] and preview_row["payload"]==fingerprint and preview_row["result"]:
+                cached=json.loads(preview_row["result"])
+                audit(db,cid,"citizen_preview_confirmed","citizen",rule_version=VERSION)
     started = time.perf_counter()
     try:
         from .datasets import channel_exercise
-        run = (await assess(row["text"],row["location_id"],row["location_label"],use_model=False) if channel_exercise.get()
+        run = Run(**{**cached,"decision":Extraction.model_validate(cached["decision"])}) if cached else (await assess(row["text"],row["location_id"],row["location_label"],use_model=False) if channel_exercise.get()
                else await assess(row["text"],row["location_id"],row["location_label"]))
     except Exception:
         # Preserve the safety floor even if a provider adapter fails unexpectedly.

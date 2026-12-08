@@ -15,8 +15,13 @@ from server.intelligence import desks, incident_candidates
 from server.model import assess, settings
 
 
+def matrix_rates(cells):
+    tp,fp,fn=(cells[k] for k in ("TP","FP","FN"))
+    def ratio(a,b):return round(a/b,4) if b else None
+    return {"precision":ratio(tp,tp+fp),"recall":ratio(tp,tp+fn),"f1":ratio(2*tp,2*tp+fp+fn)}
+
 async def measure(rows, live):
-    matrices={}
+    matrices={};languages={}
     def tally(name,actual,predicted):
         cells=matrices.setdefault(name,dict(TP=0,TN=0,FP=0,FN=0))
         cells[("TP" if predicted else "FN") if actual else ("FP" if predicted else "TN")]+=1
@@ -38,6 +43,13 @@ async def measure(rows, live):
         prior.append(dict(id=row["id"],text=row["text"],received=received,incident_id="candidate-"+row["id"],
                           category=d.category,location_id=d.location))
         gold = row["expected"]
+        observed=languages.setdefault(row["language"],dict(cases=0,correct=0,assessed=0,routed=0,correct_routes=0,emergency={"TP":0,"TN":0,"FP":0,"FN":0}))
+        observed["cases"]+=1;observed["correct"]+=d.category==gold["category"]
+        observed["assessed"]+=d.category!="other";observed["routed"]+=bool(d.suggested_department)
+        observed["correct_routes"]+=bool(d.suggested_department in gold["department_ids"])
+        actual=bool(gold["emergency_indicators"]);pred=d.urgency=="P1"
+        observed["emergency"][("TP" if pred else "FN") if actual else ("FP" if pred else "TN")]+=1
+        for label in ("P1","P2","P3","P4"):tally("severity/"+label,gold["urgency"]==label,d.urgency==label)
         for label in get_args(Category):tally("category/"+label,gold["category"]==label,d.category==label)
         for desk in directory()["departments"]:
             label=desk["id"]
@@ -61,7 +73,10 @@ async def measure(rows, live):
         by_id[row["id"]] = group
     elapsed.sort()
     n = len(rows)
-    return dict(matrices=matrices,cases=n, classification_correct=category_hits,classification_accuracy=round(category_hits/n,4),
+    for totals in languages.values():
+        totals.update(classification_accuracy=round(totals["correct"]/totals["cases"],4),coverage=round(totals["routed"]/totals["cases"],4),
+                      abstentions=totals["cases"]-totals["routed"],emergency_metrics=matrix_rates(totals["emergency"]))
+    return dict(matrices=matrices,metrics={k:matrix_rates(v) for k,v in matrices.items()},by_language=languages,cases=n, classification_correct=category_hits,classification_accuracy=round(category_hits/n,4),
                 emergency_cases=emergencies,emergency_recall=round(1-len(missed)/emergencies,4),
                 emergency_false_negatives=missed,emergency_false_positives=false_alarms,route_candidates=routed,
                 correct_candidates=desk_hits,department_precision=round(desk_hits/routed,4) if routed else None,
@@ -108,7 +123,7 @@ async def benchmark(live):
             actual=item["positive"]
             matrix[("TP" if pred else "FN") if actual else ("FP" if pred else "TN")]+=1
             if pred!=actual:errors.append(item["id"])
-        result["workflow_checks"][kind]={"sample":len(items),"matrix":matrix,"errors":errors}
+        result["workflow_checks"][kind]={"sample":len(items),"matrix":matrix,"metrics":matrix_rates(matrix),"errors":errors}
     return result
 
 

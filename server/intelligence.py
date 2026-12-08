@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from .datasets import DATA
 
-VERSION = "up-triage-2.3"
+VERSION = "up-triage-2.4"
 Category = Literal["power", "water", "road", "sanitation", "streetlight", "anganwadi", "health",
                    "education", "municipal", "police", "fire", "disaster", "other"]
 Urgency = Literal["P1", "P2", "P3", "P4"]
@@ -66,7 +66,7 @@ def desks(category, place_id):
 def language(s):
     if re.search(r"बा[ड़ढ]|रहल|नइख|गइल|भइल|खातिर|रउआ|बिया", s):
         return "bho"
-    if re.search(r"अहै|हमका|जाइ|गवा|अबहिन|बइठ|कउन|फंसि|रहिन|किहिस|बतावै", s):
+    if re.search(r"अहै|हमका|जाइ|गवा|अबहिन|बइठ|कउन|फंसि|रहिन|किहिस|बतावै|हमरे गांव मा|नाहीं आवत", s):
         return "awa"
     dev, latin = bool(re.search("[ऀ-ॿ]", s)), bool(re.search("[a-z]", s))
     if (dev and latin) or re.search(r"\b(hai[n]?|nahi[n]?|wala|wali|hamar[ei]|chahiye|raha|rahi|karna|gaya|paani)\b", s):
@@ -160,6 +160,9 @@ def classify(s):
     scores = Counter()
     for cat, terms in TERMS.items():
         scores[cat] = sum(1.4 if len(t) > 5 else 1 for t in terms if norm(t) in s)
+    # Absence of a water supply in regional narratives, distinct from rising floodwater.
+    if re.search(r"(?:पानी|जलापूर्ति).{0,18}(?:नहीं|नाहीं|नइखे|नाय).{0,12}(?:आ|आव|मिल)|(?:पानी|जलापूर्ति).{0,12}(?:बंद|बन्द)",s):
+        scores["water"]+=2
     neighbors = []
     for cat, vector in exemplars():
         dot = sum(n * counts.get(g, 0) for g, n in vector.items())
@@ -188,7 +191,7 @@ def deterministic(text, location_id, label=""):
     missing = [] if loc else ["verified_location"]
     if not routes:
         flags.append("jurisdiction_or_category_unresolved")
-    disruption = re.search(r"two days|three days|[23] days|दो दिन|तीन दिन|दू दिन|तीन दिन|teen din|do din|टोला भर|पूरी बस्ती", s)
+    disruption = re.search(r"two days|three days|[23] days|[23] din|दो दिन|तीन दिन|दू दिन|तीन दिन|teen din|do din|टोला भर|पूरी बस्ती", s)
     return Extraction(category=cat, summary=text[:350], language=language(s), urgency="P1" if hits else
                       "P2" if disruption and cat in {"power", "water"} else "P3",
                       emergency_indicators=[h[0] for h in hits], location=loc,

@@ -14,7 +14,7 @@ const staffNav:NavItem[]=[
 ];
 const groups:Record<string,[string,string][]>={
  priority:[['priority','Incident queue'],['desk','Casework and service levels'],['command','Review and corrections']],
- analytics:[['analytics','Overview'],['inspections','Inspections and root causes'],['evaluation','AI evaluation'],['state','State performance'],['health','System health']],
+ analytics:[['analytics','Overview'],['performance','Department Performance'],['inspections','Quarterly Intelligence'],['evaluation','AI Evaluation'],['state','State performance'],['health','System health']],
  reports:[['reports','Incident register'],['audit','Audit history']],
  map:[['map','Incident locations'],['fieldmap','Responder positions']]
 };

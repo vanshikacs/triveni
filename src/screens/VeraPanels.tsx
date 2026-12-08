@@ -295,6 +295,7 @@ export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
           ],
         ]}
       />
+      <div className="v-panel overview-outcomes"><strong>{active.filter(r=>r.overdue&&!r.first_review).length} overdue first reviews</strong><span>Demonstration SLA</span><strong>{rows.filter(resolved).length} verified repairs</strong><a href={link('analytics')}>View performance →</a><a href={link('updates')}>Recent department updates →</a></div>
       <div className="v-shortcuts">
         {shortcuts.map(([key, num, title, hint, Icon]) => (
           <a key={key} href={link(key)}>

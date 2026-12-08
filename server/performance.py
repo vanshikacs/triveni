@@ -1,13 +1,13 @@
 """Public civic scorecards use comparable LGD areas and suppress small cohorts."""
 from collections import defaultdict
-from datetime import datetime, timezone
+
 from statistics import mean, median
 import time
 from fastapi import APIRouter, HTTPException
 from .cases import connection
 from .governance import inbox
 from .intelligence import locations
-from .oversight import quarter_bounds
+from .score_policy import DEPARTMENT,weights,period
 
 router=APIRouter(prefix="/api")
 MINIMUM=5
@@ -25,21 +25,16 @@ def ancestors(key):
 
 @router.get("/performance")
 def scorecards(category:str="",district:str="",administration:str="",area:str="",month:str="",quarter:str=""):
-    if month and quarter:raise HTTPException(422,"Choose a month or a quarter.")
-    if month:
-        try:
-            start=datetime.strptime(month,"%Y-%m").replace(tzinfo=timezone.utc)
-            end=start.replace(year=start.year+int(start.month==12),month=start.month%12+1)
-        except ValueError:raise HTTPException(422,"Use YYYY-MM.")
-        bounds=start.timestamp(),end.timestamp()
-    else:bounds=quarter_bounds(quarter) if quarter else (time.time()-90*86400,time.time())
+    now=time.time()
+    bounds=period(month,quarter,(now-90*86400,now))
+    policy=weights("TRIVENI_DEPARTMENT_SCORE_WEIGHTS",DEPARTMENT)
     groups=defaultdict(list)
     with connection() as db:
         for r in inbox(db,"reviewer"):
             if not bounds[0]<=r["received"]<bounds[1] or r["priority"]=="P1" or r["category"] not in CIVIC:continue
             if not r["location_id"] or not r["department"] or category and category!=r["category"]:continue
             chain=ancestors(r["location_id"])
-            if any(k and k not in chain for k in (district,administration,area)):continue
+            if district and district not in chain:continue
             complexity="coordinated" if len(r["cases"])>1 or db.execute("SELECT 1 FROM child_tickets WHERE child=?",(r["cases"][0],)).fetchone() else "single"
             groups[(r["location_id"],r["department"],r["category"],r["priority"],complexity)].append(r)
         published=[]
@@ -62,16 +57,41 @@ def scorecards(category:str="",district:str="",administration:str="",area:str=""
                     at=db.execute("SELECT max(at) FROM case_events WHERE case_id=? AND kind='incident_verified'",(cid,)).fetchone()[0]
                     if at:times.append(max(0,at-r["received"])/3600)
                 if r["cycle"]>0:covered+=1
+            kind=locations()[loc]["kind"]
+            first_half=[r for r in rows if r["received"]<(bounds[0]+bounds[1])/2]
+            second_half=[r for r in rows if r["received"]>=(bounds[0]+bounds[1])/2]
+            trend=None
+            if min(len(first_half),len(second_half))>=MINIMUM:
+                trend=round(100*(sum(r["status"]=="verified" for r in second_half)/len(second_half)-
+                                 sum(r["status"]=="verified" for r in first_half)/len(first_half)),1)
             sla=reviewed/due if due>=MINIMUM else None
-            score=round(100*(.30*sla+.35*sustained/covered+.25*mean(ratings)/5+.10*(1-reopens/n)),1) if sla is not None and covered>=MINIMUM and len(ratings)>=MINIMUM else None
-            published.append(dict(location_id=loc,district=rows[0]["district"],area=locations()[loc]["name"],department=desk,category=cat,severity=severity,complexity=complexity,volume=n,
+            published.append(dict(_times=times,_covered=covered,_sustained=sustained,_sla=sla,_rating=mean(ratings) if len(ratings)>=MINIMUM else None,area_kind=kind,verified=closed,trend_pp=trend,location_id=loc,district=rows[0]["district"],area=locations()[loc]["name"],department=desk,category=cat,severity=severity,complexity=complexity,volume=n,
                 median_resolution_hours=round(median(times),2) if len(times)>=MINIMUM else None,
                 sla_percent=round(100*sla) if sla is not None else None,
                 sustained_repair_percent=round(100*sustained/covered) if covered>=MINIMUM else None,
                 satisfaction=round(mean(ratings),2) if len(ratings)>=MINIMUM else None,
                 workload_band="5–9" if n<10 else "10–24" if n<25 else "25–49" if n<50 else "50+",reopened=reopens,repeat_incidents=sum(max(0,r["cycle"]-1) for r in rows),backlog=sum(r["status"] not in {"verified","rejected"} for r in rows),
-                timely_updates_percent=round(100*timely/due) if due>=MINIMUM else None,score=score))
-        for r in published:
-            peers=[v["score"] for v in published if (v["category"],v["severity"],v["complexity"],v["workload_band"])==(r["category"],r["severity"],r["complexity"],r["workload_band"]) and v["score"] is not None]
-            r["rank"]=1+sum(v>r["score"] for v in peers) if r["score"] is not None and len(peers)>1 else None
-        return {"minimum_sample":MINIMUM,"groups":published,"areas":[{"id":k,"name":v["name"],"kind":v["kind"]} for k,v in locations().items()]}
+                timely_updates_percent=round(100*timely/due) if due>=MINIMUM else None,score=None))
+        def cohort(r):
+            return (r["category"],r["severity"],r["complexity"],r["area_kind"],r["workload_band"])
+        cohorts=defaultdict(list)
+        for item in published:cohorts[cohort(item)].append(item)
+        for peers in cohorts.values():
+            durations=[t for r in peers for t in r["_times"]]
+            benchmark=max(1,median(durations)) if len(durations)>=MINIMUM else None
+            for r in peers:
+                covered=r["_covered"];r["benchmark_hours"]=round(benchmark,2) if benchmark is not None else None
+                components={"quality":100*r["_sustained"]/covered if covered>=MINIMUM else None,
+                    "sla":100*r["_sla"] if r["_sla"] is not None else None,
+                    "efficiency":100*sum(t<=benchmark for t in r["_times"])/covered if benchmark is not None and covered>=MINIMUM else None,
+                    "feedback":20*r["_rating"] if r["_rating"] is not None else None,"recurrence":100*(1-r["reopened"]/r["volume"])}
+                r["breakdown"]={k:round(v,1) if v is not None else None for k,v in components.items()}
+                if r["verified"]>=MINIMUM and all(v is not None for v in components.values()):
+                    r["score"]=round(sum(policy[k]*v/100 for k,v in components.items()),1)
+                for k in ("_times","_covered","_sustained","_sla","_rating"):del r[k]
+            scored=[r["score"] for r in peers if r["score"] is not None]
+            for r in peers:
+                r["rank"]=1+sum(v>r["score"] for v in scored) if r["score"] is not None and len(scored)>1 else None
+        published=[r for r in published if all(not key or key in ancestors(r["location_id"]) for key in (administration,area))]
+        return {"minimum_sample":MINIMUM,"weights":policy,"groups":sorted(published,key=lambda r:(cohort(r),r["rank"] or 100000,r["area"])),
+                "areas":[{"id":k,"name":v["name"],"kind":v["kind"]} for k,v in locations().items()]}

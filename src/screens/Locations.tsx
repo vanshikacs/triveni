@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import { useCaseDirectory } from '../lib/caseDirectory';
 import { departmentName } from '../lib/vera';
 import { human } from '../lib/workflow';
@@ -5,7 +6,8 @@ import VeraMap from './VeraMap';
 export default function Locations({ chosen }: { chosen?: string }) {
   const { rows, busy, error, retry } = useCaseDirectory(),
     r = rows.find((i) => i.id === chosen);
-  const visible = chosen ? (r ? [r] : []) : rows;
+  const [history,showHistory]=useState(false);
+  const visible=chosen?(r?[r]:[]):rows.filter(i=>history===['verified','rejected'].includes(i.status));
   const pins = Array.from(
     new Map(
       visible.map((i) => [
@@ -17,7 +19,7 @@ export default function Locations({ chosen }: { chosen?: string }) {
   return (
     <section className="citizen-page workspace-page">
       <h1>Incident Map</h1>
-      <p>Locations shared with your private receipts.</p>
+      <p>Locations shared with your private receipts.</p>{!chosen&&<div className="context-tabs">{['Active incidents','Closed history'].map((v,i)=><button aria-pressed={history===!!i} key={v} onClick={()=>showHistory(!!i)}>{v}</button>)}</div>}
       {busy && <p role="status">Loading reported locations…</p>}
       {error && (
         <p role="alert">

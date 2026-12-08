@@ -6,7 +6,7 @@ Use the citizen portal to report an issue, follow a receipt, open its map, or ex
 
 Private text, photos, audio replies and authorized voice/video sessions are available under **Messages**. **Assigned Incidents** includes casework and officer corrections. **Performance and Analytics** includes quarterly inspections, AI evaluation and state-level analysis. **Reports and Audit** includes the scoped incident register and audit history.
 
-Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the five guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
+Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
 
 | Release guide | Contents |
 |---|---|
@@ -27,7 +27,7 @@ It demonstrates one idea: **many fragmented citizen complaints → one proposed 
 
 ## Run the operational MVP
 
-The [local workflow review](docs/LOCAL_WORKFLOW_REVIEW.md) covers the citizen-to-department journey, acceptance results, evaluation misses and integration settings.
+The [premium release review](docs/PREMIUM_RELEASE_REVIEW.md) records the regional intake, rankings, regression results and Railway release decision. The [local workflow review](docs/LOCAL_WORKFLOW_REVIEW.md) covers the citizen-to-department journey, acceptance results, evaluation misses and integration settings.
 
 The [final QA report](docs/QA_REPORT.md) records the tested build, failure recovery and capacity measurements. The [feature matrix](docs/FEATURE_AUDIT.md), [deployment and rollback guide](docs/DEPLOYMENT.md) and [hackathon demonstration](docs/DEMO_SCRIPT.md) cover release and presentation.
 

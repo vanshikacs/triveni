@@ -1,7 +1,7 @@
 """Exercise the public jury, new emergency entry and room using the compiled application."""
 import os
 from playwright.sync_api import expect,sync_playwright
-from e2e_phase2 import run_browser
+from e2e_phase2 import register_report, run_browser
 
 def check(url,db,officer,reviewer):
     errors=[]
@@ -33,7 +33,7 @@ def check(url,db,officer,reviewer):
         page.get_by_label("Incident longitude").fill("80.95")
         page.get_by_role("button",name="Use this incident pin").click()
         assert "citizen-selected pin" in page.locator("#loc").input_value()
-        page.locator("form[aria-label='Complaint form'] button[type=submit]").click()
+        register_report(page)
         expect(page.get_by_text("Complaint received",exact=True)).to_be_visible()
         page.goto(url+"/#history")
         page.get_by_role("link",name="Voice and video",exact=True).click()

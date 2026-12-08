@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field
 from .cases import audit, connection, owner, profile, row_for, scoped, staff
 from .governance import inbox
-from .operations import Form, event
+from .operations import Form, event, work
 from .cases import allowed
 
 def integrity_signals(text):
@@ -104,6 +104,10 @@ def review(cid:str,body:Review,authorization:str=AUTH,x_case_token:str=Header(de
                    (cid,time.time(),actor,body.state,body.reason))
         ref=event(db,cid,actor,"verification_"+body.state,body.reason)
         audit(db,cid,"verification_review",actor,decision=body.state,reason_ref=f"event:{ref}")
+        if body.state=="genuine":
+            from .contributions import closed
+            repair=work(db,row["incident_id"])
+            if repair["status"]=="verified":closed(db,[row],repair["cycle"])
         return {"reviews":reviews(db,cid)}
 
 def quarter_bounds(q):

@@ -96,6 +96,7 @@ async def delivery_confirmation(body:DeliveryReceipt,request:Request,x_delivery_
 def reminders():
     from .governance import inbox
     with connection(True) as db:
+        db.execute("DELETE FROM intake_previews WHERE expires<=?",(time.time(),))
         for r in inbox(db,"reviewer"):
             if r["first_review"] or not r["review_due"] or r["status"] in {"verified","rejected"}:continue
             remaining=r["review_due"]-time.time()

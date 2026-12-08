@@ -1,3 +1,4 @@
+import QualityReview from './QualityReview';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Assistance } from './Assistance';
 import { Button } from '../components/ui';
@@ -62,6 +63,7 @@ export function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:
       <label>Useful citizen evidence<select className="field" required value={contribution} onChange={e=>setContribution(e.target.value)}><option value="">Choose evidence</option>{detail.evidence.filter(e=>e.actor==='citizen').map(e=><option value={e.id} key={e.id}>{e.caption}</option>)}</select></label>
       <label>Verification reason<input className="field" required minLength={5} value={reason} onChange={e=>setReason(e.target.value)}/></label><Button disabled={task.busy}>Approve contribution (reviewer)</Button></form></details>}
     {!!detail.feedback.length&&<button className="quiet-btn" onClick={()=>{const feedback=document.getElementById('case-feedback');feedback?.focus();feedback?.scrollIntoView({block:'center'});}}>Review citizen feedback ({detail.feedback.length})</button>}
+    {staff?.role==='reviewer'&&!isUrgent&&detail.work.status==='verified'&&<QualityReview key={detail.case.id+detail.work.cycle} cid={detail.case.id} cycle={detail.work.cycle} token={token}/>}
     {detail.recognition&&<p>Verified contribution · {detail.recognition.points} points</p>}{task.error&&<p role="alert">{task.error}</p>}
   </aside>;
 }

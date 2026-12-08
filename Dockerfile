@@ -6,6 +6,7 @@ COPY index.html vite.config.ts tsconfig*.json ./
 COPY src src
 COPY public public
 COPY data data
+COPY docs/product-engine-evaluation.json docs/product-engine-evaluation.json
 COPY scripts/worker-template.js scripts/worker-template.js
 RUN npm run build
 

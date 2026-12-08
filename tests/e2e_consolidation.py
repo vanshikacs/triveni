@@ -3,7 +3,7 @@ import io
 import os
 import wave
 from playwright.sync_api import expect, sync_playwright
-from e2e_phase2 import run_browser
+from e2e_phase2 import register_report, run_browser
 
 def check(url,db,officer,reviewer):
     with sync_playwright() as pw:
@@ -44,7 +44,7 @@ def check(url,db,officer,reviewer):
         page.locator("#complaint").fill("The water pipe outside the exercise library is leaking.")
         page.locator("#lgd-location").select_option("municipal_corporation-249234")
         page.locator("#loc").fill("Exercise library GPS 26.85, 80.95")
-        page.locator("form[aria-label='Complaint form'] button[type=submit]").click()
+        register_report(page)
         tracking=page.get_by_role("link",name="My complaints · Timeline and feedback")
         expect(tracking).to_be_visible()
         ref=tracking.get_attribute("href").split("/")[-1]
@@ -83,11 +83,11 @@ def check(url,db,officer,reviewer):
         page.get_by_role("button",name="Link my receipts").click()
         expect(page.get_by_text("Receipts linked",exact=False)).to_be_visible()
         page.goto(url+"/#samman")
-        expect(page.get_by_role("heading",name="Jan Samman — Civic Recognition and Accountability")).to_be_visible()
+        expect(page.get_by_role("heading",name="Jan Samman — Your Contribution. Your Recognition.")).to_be_visible()
         expect(page.locator("main")).to_contain_text("0 recognition points")
-        page.get_by_role("link",name="Citizen Rankings",exact=True).click()
+        page.get_by_role("link",name="Citizen Leaderboard",exact=True).click()
         expect(page.locator("main")).to_contain_text("0 eligible participants")
-        page.get_by_role("link",name="Department Rankings",exact=True).click()
+        page.get_by_role("link",name="Department Leaderboard",exact=True).click()
         expect(page.get_by_text("No area meets the publication threshold",exact=False)).to_be_visible()
         assert not errors,errors
         browser.close()

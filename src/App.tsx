@@ -7,6 +7,7 @@ import { InterfaceContext, words, type Locale, type Staff } from './lib/interfac
 import { request } from './lib/live';
 import { CitizenHome, Profile } from './screens/Citizen';
 import { isSection } from './lib/vera';
+const Performance=lazy(()=>import('./screens/Performance'));
 const JanSamman=lazy(()=>import('./screens/JanSamman'));
 const Help=lazy(()=>import('./screens/Support')), Locations=lazy(()=>import('./screens/Locations'));
 import './screens/experience.css';
@@ -57,6 +58,7 @@ export default function App(){
   else if(staff&&isSection(seg))screen=<VeraWorkspace view={seg} chosen={param} demo={false}/>;
   else if(seg==='desk'||seg==='fieldmap'||seg==='priority'||seg==='orchestrator'||seg==='relay'||seg==='map')screen=<Department key={seg+'/'+(param||'')} mode={seg==='fieldmap'?'map':seg} initialCase={param} token={staff!.token}/>;
   else if(seg==='janvaani')screen=<JanVaani/>;
+  else if(seg==='performance')screen=<section className="citizen-page"><h1>Department performance</h1><Performance/></section>;
   else if(seg==='inspections'||seg==='evaluation')screen=<Oversight view={seg} token={staff!.token}/>;
   else if(seg==='state')screen=<State token={staff!.token}/>;
   else if(seg==='review'||(seg==='command'&&!legacy))screen=<CaseQueue key={param} initialCase={param} credential={staff!.token}/>;

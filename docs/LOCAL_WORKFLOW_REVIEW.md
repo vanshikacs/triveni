@@ -1,5 +1,7 @@
 # Citizen-to-government workflow review
 
+The [premium release review](PREMIUM_RELEASE_REVIEW.md) records the current intake, scoring policy, migration and acceptance results. The evidence below describes the preceding local checkpoint.
+
 Local review, 8 December 2026. Open the [citizen portal](http://localhost:5173/) or [staff workspace](http://localhost:5173/#overview). The production build and API also run together on [port 8000](http://127.0.0.1:8000/). The guided jury links to a fictional department exercise inside the shared shell.
 
 ## Follow a receipt

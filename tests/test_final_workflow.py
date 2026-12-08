@@ -71,7 +71,10 @@ class FinalWorkflow(unittest.TestCase):
 
     def test_department_score_after_verified_repairs_and_recurrence(self):
         desk=self.admin
-        for i,site in enumerate(["village-165576"]*5+[self.place]*5):
+        for i,site in enumerate([self.place]*5+["village-165576"]*6+["village-165655"]*6):
+            if i==5:
+                # Separate field team client for the rural repairs.
+                self.client=self.enterContext(TestClient(app,client=("rural-team",40045)))
             cid=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text=f"The water pipe leaks at exercise site {i}.",location_id=site))["id"]
             path="/cases/"+cid
             def action(kind,**kw):
@@ -81,16 +84,101 @@ class FinalWorkflow(unittest.TestCase):
             proof=self.call("POST",path+"/evidence",desk,dict(caption="Completed water pipe repair and site inspection."))["id"]
             action("resolve",evidence_id=proof)
             self.call("POST",path+"/feedback",self.owner,dict(cycle=1,outcome="confirmed",rating=5,note="Confirmed water supply is restored."))
-        group=self.call("GET","/performance?category=water&area="+self.place,{})["groups"][0]
-        self.assertEqual(group["volume"],5);self.assertEqual(group["workload_band"],"5–9")
-        self.assertEqual(group["score"],100);self.assertIsNone(group["rank"])
+        group=self.call("GET","/performance?category=water&area="+site,{})["groups"][0]
+        self.assertEqual(group["volume"],6);self.assertEqual(group["workload_band"],"5–9")
+        self.assertEqual(group["score"],100);self.assertEqual(group["rank"],1)
         overall=self.call("GET","/performance?category=water",{})["groups"]
-        self.assertEqual(sorted(r["rank"] for r in overall),[1,1])
+        self.assertEqual([r["rank"] for r in overall if r["area_kind"]=="village"],[1,1])
+        self.assertIsNone(next(r["rank"] for r in overall if r["location_id"]==self.place))
         self.call("POST",path+"/feedback",self.owner,dict(cycle=1,outcome="disputed",rating=2,note="The same reported joint leaks again."))
-        after=self.call("GET","/performance?category=water&area="+self.place,{})["groups"][0]
+        after=self.call("GET","/performance?category=water&area="+site,{})["groups"][0]
         self.assertEqual(after["reopened"],1);self.assertLess(after["score"],group["score"])
         ranks={r["location_id"]:r["rank"] for r in self.call("GET","/performance?category=water",{})["groups"]}
-        self.assertEqual(ranks,{"village-165576":1,self.place:2})
+        self.assertEqual(ranks,{"village-165576":1,site:2,self.place:None})
+
+    def test_multilingual_preview_is_private_idempotent_and_reused(self):
+        from server.cases import assess
+        texts=["हमारे मोहल्ले में तीन दिन से पानी नहीं आ रहा है।","हमरे गाँव मा तीन दिन से पानी नाहीं आवत है।",
+               "हमनी के गाँव में तीन दिन से पानी नइखे आवत।","Hamare area mein 3 din se water supply nahi aa rahi hai.",
+               "Our village has had no water supply for three days."]
+        for language,text in zip(("hi","awa","bho","hinglish","en"),texts):
+            body=dict(request_id=str(uuid4()),text=text,location_id="village-165576")
+            with patch("server.cases.assess",wraps=assess) as observed:
+                draft=self.call("POST","/intake-preview",self.owner,body)
+                self.assertEqual(draft,self.call("POST","/intake-preview",self.owner,body))
+                self.assertEqual((draft["decision"]["category"],draft["decision"]["suggested_department"]),("water","TRV-water-rural"))
+                self.assertTrue(draft["fallback"]);self.assertTrue(draft["normalized"])
+                self.assertEqual(draft["decision"]["language"],language)
+                cid="TC-"+body["request_id"].replace("-","")
+                self.call("GET","/cases/"+cid,self.owner,status=404)
+                self.call("POST","/intake-preview",{"X-Case-Token":"a"*48},body,409)
+                self.call("POST","/intake-preview",self.owner,dict(body,text="Edited report"),409)
+                receipt=self.call("POST","/cases",self.owner,body)
+                self.assertEqual(receipt["id"],cid)
+                saved=self.call("GET","/cases/"+cid,self.owner)
+                self.assertEqual(saved["current"]["category"],draft["decision"]["category"])
+                self.assertEqual(receipt["id"],self.call("POST","/cases",self.owner,body)["id"])
+                self.assertEqual(observed.await_count,1)
+        danger=self.call("POST","/intake-preview",self.owner,dict(request_id=str(uuid4()),text="Two passengers are injured and one is unconscious."))
+        self.assertEqual((danger["reported_people"],danger["decision"]["urgency"]),(2,"P1"))
+        self.assertTrue(danger["decision"]["emergency_indicators"])
+
+    def test_reviewed_quality_consent_volume_and_reopened_repair(self):
+        from datetime import datetime,timezone
+        def account(alias):
+            body=dict(alias=alias,password=secrets.token_hex(20))
+            self.call("POST","/citizen/register",{},body)
+            return {"Authorization":"Bearer "+self.call("POST","/citizen/login",{},body)["token"]}
+        high=account("few_useful");many=account("many_average")
+        board="/citizen/rankings?basis=quality"
+        def review(i,account,score):
+            receipt=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text=f"The water pipe leaks at exercise stand {i}.",location_id="village-165576"))
+            cid=receipt["id"];path="/cases/"+cid;rubric="/officer"+path+"/contribution-review"
+            self.call("POST","/citizen/wallet/"+cid,{**account,**self.owner},{})
+            body=dict(cycle=1,revision=0,usefulness=score,accuracy=score,assistance=score,participation=score,reason="A reviewer confirmed the asset, repair and reported observations.")
+            self.call("POST",rubric,self.admin,body,422)
+            def action(kind,**kw):
+                w=self.call("GET",path+"/timeline",self.owner)["work"]
+                self.call("POST","/officer"+path+"/action",self.admin,dict(action=kind,revision=w["revision"],note="Exercise crew reviewed the site.",**kw))
+            action("accept");action("progress")
+            eid=self.call("POST",path+"/evidence",self.admin,dict(caption="Field proof of the repair at the reported stand."))["id"]
+            action("resolve",evidence_id=eid)
+            self.call("POST",path+"/feedback",self.owner,dict(cycle=1,outcome="confirmed",rating=4,note="I confirm the repair."))
+            self.call("POST",rubric,self.owner,body,403)
+            self.call("POST",rubric,self.admin,body)
+            self.call("POST",rubric,self.admin,body,409)
+            return path
+        first=review(1,high,4)
+        self.assertIsNone(self.call("GET",board,high)["mine"]["rank"])
+        second=review(2,high,4)
+        for i in range(3,6):review(i,many,2)
+        current=self.call("GET",board,high)
+        self.assertEqual(current["rows"],[])
+        self.assertEqual((current["eligible"],current["mine"]["score"],current["mine"]["rank"]),(2,100,1))
+        self.assertEqual(self.call("GET",board,many)["mine"]["rank"],2)
+        prefs=self.call("GET","/citizen/profile",high);prefs.pop("has_photo")
+        self.call("POST","/citizen/profile",high,dict(prefs,display_name="Test contributor",public_ranking=True))
+        month=datetime.now(timezone.utc).strftime("%Y-%m")
+        public=self.call("GET",board+"&month="+month,{})["rows"]
+        self.assertEqual([(v["name"],v["count"]) for v in public],[("Test contributor",2)])
+        self.assertNotIn(first,json.dumps(public))
+        self.assertEqual(self.call("GET",board+"&quarter=2020-Q1",{})["eligible"],0)
+        profile=self.call("GET","/citizen/contributions",high)["quality"]
+        self.assertTrue(profile["districts"]);self.assertEqual(len(profile["reviews"]),2)
+        self.call("POST","/citizen/profile",high,dict(prefs,public_ranking=False))
+        self.assertEqual(self.call("GET",board,{})["rows"],[])
+        flag_path=first+"/verification"
+        def integrity(previous,state,actor):
+            return self.call("POST",flag_path,actor,dict(previous=previous,state=state,reason="Authorized exercise review of available evidence."))["reviews"][-1]["id"]
+        flag=integrity(0,"needs_verification",self.admin)
+        self.assertEqual(self.call("GET",board,high)["mine"]["rank"],1)
+        finding=integrity(flag,"confirmed_bogus",self.admin)
+        self.assertIsNone(self.call("GET",board,high)["mine"]["rank"])
+        appeal=integrity(finding,"appealed",self.owner)
+        integrity(appeal,"genuine",self.admin)
+        self.assertEqual(self.call("GET",board,high)["mine"]["rank"],1)
+        self.call("POST",second+"/feedback",self.owner,dict(cycle=1,outcome="disputed",rating=2,note="The reported fault has returned."))
+        self.assertIsNone(self.call("GET",board,high)["mine"]["rank"])
 
     def test_confirmed_delivery_requires_provider_evidence(self):
         secret=secrets.token_hex(32)

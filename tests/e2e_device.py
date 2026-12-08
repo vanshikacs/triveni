@@ -4,7 +4,7 @@ import os
 import tempfile
 from playwright.sync_api import expect, sync_playwright
 
-from e2e_phase2 import run_browser
+from e2e_phase2 import register_report, run_browser
 
 
 def check(url,db,officer,reviewer):
@@ -54,7 +54,7 @@ def check(url,db,officer,reviewer):
                 route.continue_()
         page.route("**/api/cases",interrupt)
         submit=page.locator("form[aria-label='Complaint form'] button[type=submit]")
-        submit.click()
+        register_report(page)
         expect(page.get_by_text("Submission unconfirmed")).to_be_visible()
         expect(page.get_by_text("Complaint received",exact=True)).to_have_count(0)
         submit.click()

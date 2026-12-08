@@ -125,7 +125,7 @@ export default function Oversight({ token, view }: { token: string; view: string
       <div className="eyeline">AI Governance · Drishti</div>
       <h1>{view === 'evaluation' ? 'AI evaluation & verification' : 'Quarterly inspection'}</h1>
       <a className="quiet-btn" href="#overview">
-        ← Command center
+        ← Department overview
       </a>
       {view === 'evaluation' ? (
         <>
@@ -133,13 +133,19 @@ export default function Oversight({ token, view }: { token: string; view: string
             <h2>Emergency safety evaluation</h2>
             {[performance.regression, performance.blind].map((d, i) => (
               <p key={i}>
-                {i ? 'Independent blind set' : 'Regression set'} · {d.deterministic.classification_correct}/
+                {i ? 'Previously held-out set' : 'Regression set'} · {d.deterministic.classification_correct}/
                 {d.deterministic.cases} correctly classified · emergency recall{' '}
                 {100 * d.deterministic.emergency_recall}%
               </p>
             ))}
           </section>
-          <section className="panel p-5"><h2>Decision confusion matrices</h2>{[performance.regression,performance.blind].map((d,i)=><details key={i}><summary>{i?'Held-out':'Regression'} · classification, routing, emergency and duplicate links</summary><table><thead><tr>{['Decision','TP','TN','FP','FN'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{Object.entries(d.deterministic.matrices).map(([k,m])=><tr key={k}><td>{k}</td>{[m.TP,m.TN,m.FP,m.FN].map((n,j)=><td key={j}>{n}</td>)}</tr>)}</tbody></table></details>)}{Object.entries(performance.workflow_checks).map(([k,v])=><p key={k}>Synthetic {k} checks · {v.sample} cases · TP {v.matrix.TP}, TN {v.matrix.TN}, FP {v.matrix.FP}, FN {v.matrix.FN}</p>)}</section>
+          <section className="panel p-5"><h2>Decision confusion matrices</h2>
+          <p>True positives and true negatives are correct decisions. False positives raise a flag unnecessarily. False negatives miss a labelled issue. Precision measures how often a raised flag is correct. Recall measures how many labelled positives were found. F1 balances both. An em dash indicates an undefined rate.</p>
+          {[performance.regression,performance.blind].map((d,i)=><details key={i}><summary>{i?'Previously held-out':'Regression'} · classification, routing, severity, emergency and links</summary>
+          <p>{d.deterministic.route_candidates} department suggestions · {d.deterministic.route_abstentions} abstentions · {Math.round(100*d.deterministic.route_coverage)}% coverage</p>
+          <div className="score-table"><table><thead><tr>{['Decision','TP','TN','FP','FN','Precision','Recall','F1'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{Object.entries(d.deterministic.matrices).map(([k,m])=>{const rate=d.deterministic.metrics[k as keyof typeof d.deterministic.metrics];return <tr key={k}><td>{k}</td>{[m.TP,m.TN,m.FP,m.FN,rate.precision,rate.recall,rate.f1].map((n,j)=><td key={j}>{n??'—'}</td>)}</tr>})}</tbody></table></div>
+          <h3>Results by report language</h3>{Object.entries(d.deterministic.by_language).map(([l,v])=><p key={l}>{l} · {v.correct}/{v.cases} categories correct · {v.correct_routes}/{v.routed} suggestions correct · {v.abstentions} routing abstentions · emergency recall {v.emergency_metrics.recall??'—'}</p>)}</details>)}
+          {Object.entries(performance.workflow_checks).map(([k,v])=><p key={k}>Synthetic {k==='integrity'?'integrity review flags':k} · {v.sample} observations · TP {v.matrix.TP}, TN {v.matrix.TN}, FP {v.matrix.FP}, FN {v.matrix.FN} · precision {v.metrics.precision??'—'}, recall {v.metrics.recall??'—'}, F1 {v.metrics.f1??'—'}</p>)}</section>
           <OutcomeReviews token={token}/>
           {checks && (
             <>

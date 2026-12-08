@@ -104,16 +104,16 @@ export default function JanSamman({ section }: { section?: string }) {
   const tab = section === 'departments' || section === 'citizens' ? section : 'contributions';
   return (
     <section className="citizen-page workspace-page">
-      <h1>Jan Samman — Civic Recognition and Accountability</h1>
+      <h1>Jan Samman — Your Contribution. Your Recognition.</h1>
       <p>
-        Your verified contributions help improve your community. Earn recognition by reporting genuine issues
-        and helping confirm their resolution.
+        Every useful report helps improve Uttar Pradesh. Earn recognition through verified civic contributions
+        and responsible participation.
       </p>
       <nav className="context-tabs" aria-label="Recognition sections">
         {[
           ['contributions', 'My Contributions'],
-          ['citizens', 'Citizen Rankings'],
-          ['departments', 'Department Rankings'],
+          ['citizens', 'Citizen Leaderboard'],
+          ['departments', 'Department Leaderboard'],
         ].map(([id, label]) => (
           <a key={id} href={'#samman/' + id} aria-current={id === tab ? 'page' : undefined}>
             {label}
@@ -125,10 +125,17 @@ export default function JanSamman({ section }: { section?: string }) {
   );
 }
 function CitizenRankings() {
+  const [month, setMonth] = useState(''),
+    [quarter, setQuarter] = useState(''),
+    [query, setQuery] = useState('');
+  const token = sessionStorage.getItem('triveni-citizen-session');
+
   const [district, setDistrict] = useState(''),
     [data, setData] = useState<{
       eligible: number;
-      rows: { rank: number; name: string; points: number }[];
+      mine: { rank: number | null; count: number } | null;
+      minimum: number;
+      rows: { rank: number; name: string; score: number; count: number; level: string; mine: boolean }[];
       districts: string[];
     } | null>(null),
     [version, bump] = useState(0),
@@ -137,7 +144,11 @@ function CitizenRankings() {
     let live = true;
     setData(null);
     setError('');
-    request<NonNullable<typeof data>>('/citizen/rankings?district_filter=' + encodeURIComponent(district), {})
+    request<NonNullable<typeof data>>(
+      '/citizen/rankings?' +
+        new URLSearchParams({ basis: 'quality', district_filter: district, month, quarter }),
+      token ? { Authorization: 'Bearer ' + token } : {},
+    )
       .then((v) => {
         if (live) setData(v);
       })
@@ -147,10 +158,41 @@ function CitizenRankings() {
     return () => {
       live = false;
     };
-  }, [district, version]);
+  }, [district, month, quarter, token, version]);
   return (
     <section className="service-card">
-      <h2>Citizen Rankings</h2>
+      <h2>Citizen Leaderboard</h2>
+      <div className="form-grid">
+        <label>
+          Month
+          <input
+            className="field"
+            type="month"
+            value={month}
+            onChange={(e) => {
+              setMonth(e.target.value);
+              setQuarter('');
+            }}
+          />
+        </label>
+        <label>
+          Quarter
+          <select
+            className="field"
+            value={quarter}
+            onChange={(e) => {
+              setQuarter(e.target.value);
+              setMonth('');
+            }}
+          >
+            <option value="">All periods</option>
+            {Array.from({ length: 20 }, (_, i) => {
+              const q = new Date().getFullYear() - Math.floor(i / 4) + '-Q' + (4 - (i % 4));
+              return <option key={q}>{q}</option>;
+            })}
+          </select>
+        </label>
+      </div>
       <label>
         Ranking area
         <select className="field" value={district} onChange={(e) => setDistrict(e.target.value)}>
@@ -167,14 +209,66 @@ function CitizenRankings() {
       ) : data ? (
         <>
           <p>{data.eligible} eligible participants · Public names appear with account consent.</p>
+          <p>
+            Your rank · {data.mine?.rank ?? 'Awaiting eligibility'}. At least {data.minimum} independently
+            reviewed civic outcomes are required. Rankings use average quality across distinct incidents.
+          </p>
           {data.rows.length ? (
-            <ol>
-              {data.rows.map((r, i) => (
-                <li key={i}>
-                  Rank {r.rank} · {r.name} · {r.points} points
-                </li>
-              ))}
-            </ol>
+            <>
+              <div className="recognition-podium">
+                {data.rows
+                  .filter((r) => r.rank <= 3)
+                  .slice(0, 3)
+                  .map((r, i) => (
+                    <article key={i}>
+                      <small>RANK {r.rank}</small>
+                      <strong>{r.name}</strong>
+                      <span>
+                        {r.level} · {r.score}/100
+                      </span>
+                    </article>
+                  ))}
+              </div>
+              <label>
+                Search public contributors
+                <input
+                  className="field"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+              <div className="score-table">
+                <table>
+                  <thead>
+                    <tr>
+                      {['Rank', 'Citizen', 'Recognition level', 'Score', 'Reviewed incidents'].map((h) => (
+                        <th key={h}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.rows
+                      .filter((r) => r.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+                      .map((r, i) => (
+                        <tr className={r.mine ? 'mine' : ''} key={i}>
+                          <td>{r.rank}</td>
+                          <td>
+                            {r.name}
+                            {r.mine ? ' · You' : ''}
+                          </td>
+                          <td>{r.level}</td>
+                          <td>{r.score}</td>
+                          <td>{r.count}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+              {!data.rows.some((r) =>
+                r.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+              ) && <p>No matching public names.</p>}
+            </>
           ) : (
             <p>No published rankings in this area yet.</p>
           )}

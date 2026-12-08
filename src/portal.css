@@ -54,3 +54,23 @@ body{margin:0}
  .incident-register td::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;font-weight:500}
  .incident-register td[data-label=Issue],.incident-register td[data-label=Location]{grid-column:1/-1}
 }
+
+/* Reporting steps and reviewed civic outcomes */
+.intake-steps,.recognition-podium,.overview-outcomes{display:grid;gap:.65rem}
+.intake-steps{grid-template-columns:repeat(4,minmax(0,1fr));margin:1.25rem 0 0;padding:0;list-style:none}
+.intake-steps li{padding:.6rem .75rem;border-top:3px solid var(--line,#d8cabc);color:var(--muted,#63554e);font-size:.9rem}
+.intake-steps [aria-current=step]{border-color:#800020;color:var(--ink,#37222a);font-weight:700}
+.intake-languages{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(12rem,2fr);align-items:start;gap:.7rem 1rem}
+.intake-languages summary,.quality-summary strong,.intake-section-label{font-weight:700}
+.intake-languages summary{padding:.55rem 0;cursor:pointer}
+.intake-languages small{grid-column:1/-1}
+#intake-assessment{scroll-margin-top:6rem}
+.quality-summary,.recognition-podium article{display:grid;gap:.25rem;padding:1rem;border-inline-start:4px solid #800020;background:var(--surface,#fdf8f0)}
+.quality-summary strong{font-size:1.4rem}
+.recognition-podium{grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));margin-block:.8rem}
+.score-table{max-width:100%;overflow-x:auto}
+.score-table table{width:100%;border-collapse:collapse;text-align:left}
+.score-table td,.score-table th{padding:.6rem;border-bottom:1px solid var(--line,#ddcfc0)}
+.score-table .mine{font-weight:700}
+.overview-outcomes{grid-template-columns:repeat(auto-fit,minmax(10rem,1fr))}
+@media(max-width:640px){.intake-steps{grid-template-columns:repeat(2,1fr);gap:.25rem}.intake-languages{grid-template-columns:1fr}.recognition-podium{grid-template-columns:1fr}}

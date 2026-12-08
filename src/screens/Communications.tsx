@@ -375,6 +375,7 @@ export default function Messages({ chosen, room = false }: { chosen?: string; ro
   return (
     <section className="citizen-page workspace-page">
       <h1>Messages</h1>
+      {!staff&&<a className="quiet-btn" href="#janvaani">Telephone and WhatsApp assistance</a>}
       {busy && <p role="status">Loading conversations…</p>}
       {error && (
         <p role="alert">
