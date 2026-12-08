@@ -3,7 +3,9 @@ import { request, type LiveCase } from './live';
 
 export type Work = {incident_id:string; status:string; assignee:string|null; revision:number; cycle:number; first_review:number|null};
 type Evidence = {id:string; actor:string; caption:string; photo:number; cycle:number|null};
+export type Verification={id:number;state:string;reason:string;actor:string;at:number};
 export type Detail = {case:LiveCase; case_status:string; original_text:string; location:string; work:Work; evidence:Evidence[];
+  children?:{id:string;category:string;department:string|null;status:string;priority:string}[];verification?:Verification[];
   timeline:{id:number; at:number; actor:string; kind:string; note:string; original_language:string; translation:string|null; translation_language:string|null}[];
   feedback:{incident_id:string;cycle:number; outcome:string; rating:number; note:string}[];
   recognition:{points:number; public:number}|null};

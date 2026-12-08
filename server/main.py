@@ -1,5 +1,6 @@
 """TRIVENI intake and structured extraction service. Run uvicorn server.main:app."""
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+import asyncio
 import os
 import secrets
 import sqlite3
@@ -23,12 +24,20 @@ from .jury import router as jury_router
 from .insights import router as insights_router
 from .voice_agent import router as voice_router
 from .tactical import router as tactical_router
+from .command_center import router as command_center_router
+from .oversight import router as oversight_router
+from .janvaani import router as channel_router
+from .notifications import router as notification_router, worker as notification_worker
 
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
-    yield
+    worker=asyncio.create_task(notification_worker())
+    try:yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):await worker
 
 
 app = FastAPI(title="TRIVENI intake and safety", version="2.0", lifespan=lifespan)
@@ -36,6 +45,10 @@ origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
                    allow_methods=["POST","GET"], allow_headers=["Authorization","Content-Type","X-Case-Token","X-Room-Token","X-Jury-Token"])
 app.add_middleware(IntakeLimits)
+app.include_router(command_center_router)
+app.include_router(oversight_router)
+app.include_router(channel_router)
+app.include_router(notification_router)
 app.include_router(router)
 app.include_router(work_router)
 app.include_router(state_router)

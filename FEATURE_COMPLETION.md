@@ -1,5 +1,37 @@
 # TRIVENI product completion
 
+## VERA screenshot integration · 8 December 2026
+
+The release began at commit `02b34258516e` with a clean working tree and a verified full-history backup. The citizen home has a direct entry to the fictional VERA preview. Staff sign-in opens the same layout with scoped records. The nine screenshot destinations are available from the persistent sidebar. Existing case management, state oversight and RELAY remain accessible from More workspaces.
+
+| Feature and source | Implementation | Verification and status |
+|---|---|---|
+| Command Center, VERA overview and continuation screenshots | Header and mode control, notification drawer, four metrics, four shortcuts, five-stage triage, queue, distribution, sector workloads, map and timeline | Implemented and tested. Database-backed staff values and a labelled six-incident exercise. |
+| Incident queue, VERA | Search, risk/category/status filters, priority/date sorting, card/table layouts and drill-down | Implemented and tested. |
+| Response Orchestrator, VERA and RELAY | Incident selector, source evidence, urgency, GPS accuracy, intelligence, briefing, independently acknowledged assistance and case audit | Implemented and tested. Real dispatch requires government authorization. Arrival estimates and available unit counts require verified agency sources. |
+| Live updates, VERA | Case-bound staff/citizen feed, author groups, quick replies, photo evidence, telemetry and map | Implemented and tested. Live mode uses actual case permissions. |
+| Tactical map, VERA | Leaflet pins, risk and category filters, resource overlays, location accuracy, incident information, feed and timeline | Implemented and tested. Satellite and external directions need configured sources. External street tiles depend on connectivity. |
+| Video Rooms, VERA and RELAY | Incident room register, member counts, scoped join, incident brief and optional RTC | Implemented and tested for membership and unavailable-provider recovery. Two-device audiovisual verification requires Agora credentials. Exercise room membership is demonstration only. |
+| Authorities, reports and analytics, VERA | Searchable local authority directory, demonstration review targets, filtered incident CSV, daily inflow, risk distribution, throughput and recorded review/resolution times | Implemented and tested. The directory identifies internal desks. |
+| Intelligent splitting, TRIVENI | Independent, clearly evidenced civic clauses become separately routable tickets. Their citizen can inspect and respond to each ticket. A reviewer can withdraw a mistaken split with a reason. | Implemented and tested for the road/water/streetlight scenario, independent assignment, privacy and parent completion guard. Complex or ambiguous splits and ticket-specific repair forecasts need further validation. |
+| JanVaani, master brief | Microphone/file capture, editable transcripts, device spoken replies, signed Twilio calls, Meta text/location/photo/voice intake, receipt/status flows, optional SMS/assisted transfer, isolated channel exercise | Exercise, signature handling, call flow, image/location and missing-provider paths tested locally. Live telephone, WhatsApp, SMS and transcription need credentials. Opt-in spoken WhatsApp status needs a TTS key. Proactive outbound status templates remain partial. |
+| Verification and AI governance, master brief | Evidence signals, verification queue, supervisor-only confirmed-invalid decisions, reasoned appeals and confusion matrix over reviewed cases | Implemented and tested for an appealed false positive. Additional independent fraud labels and anti-abuse validation remain necessary. |
+| Quarterly inspections, Drishti | Quarter-specific recurring incident evidence, supervisor assignment, officer findings, follow-up and audit | Implemented and tested; causal conclusions depend on field inspection. |
+| Department notifications, master brief | Durable outbox, review reminders, scoped in-app notices, acknowledgement, bounded SMTP retries and sandbox delivery | Implemented and tested for sandbox delivery and acknowledgement. External SMTP requires credentials and authorized addresses. |
+| Citizen recognition, original TRIVENI | Receipt ownership, feedback, evidence-based recognition and public consent continue to use the existing lifecycle | Implemented and tested in the citizen-to-department browser regression. |
+| Jury, TRIVENI | Eight private exercises including splitting, quarterly inspection and phone intake | Implemented and tested in disposable databases. |
+| Hosting, Railway | Production build and same-origin FastAPI/static serving on localhost; existing public health URL returns HTML | Local release verified. Existing Railway service linkage, deployment credentials and persistent-volume verification remain outstanding. |
+
+### Test evidence
+
+- `python -m unittest discover -s tests` passed 35 backend tests. The new suite checks the command-center projection, access boundaries, independent children, citizen appeals, quarterly assignments, signed calls, WhatsApp media handling with a test transport, sandbox delivery and isolated jury scenarios.
+- `tests/e2e_vera.py` exercised all nine views, approvals, persisted exercise updates, filtered map pins, video room state, a one-record CSV export and channel registration. It checked 360, 390, 412, 768, 1024 and 1440 CSS-pixel widths, verified upload fallback, posted a signed-in officer update visible on the citizen timeline, and acknowledged the department notification. [Desktop overview](docs/screenshots/vera-command-center.png) · [Incident queue](docs/screenshots/vera-incident-queue.png) · [Mobile overview](docs/screenshots/vera-mobile.png).
+- `tests/e2e_responsive.py`, `tests/e2e_operations.py`, `tests/e2e_product.py`, `tests/e2e_phase2.py` and `tests/e2e_device.py` passed in Edge. They cover the citizen-to-department lifecycle, private jury, sign-in, emergency review, device permissions, offline recovery and mobile layout. Browser device tests emulate hardware.
+- `npm run build` passed. The measured local mixed API load and database restart/restore checks are recorded in the [capacity results](docs/command-center-capacity.json). Provider-billed inference and media were outside the measured run.
+
+The separately reserved legacy replacement work still requires approval. The proposed changes and their verification criteria are in the reserved-phase table below.
+
+
 Checkpoint 335e04b, clean main, full-history Git bundle verified before editing. The public Railway host returns identical HTML for /, /api/health and /api/recognition. Local requests reach FastAPI and the persistent database. Railway control-plane and volume verification are pending connection. See the [tested baseline](docs/FEATURE_AUDIT.md) for individual features, persistence and tests.
 
 | Feature and source | Priority | Existing functionality | Required completion | Implementation and evidence | Status at intake | Dependency |

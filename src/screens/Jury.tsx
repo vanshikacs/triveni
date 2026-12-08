@@ -4,6 +4,9 @@ import { human,useTask } from '../lib/workflow';
 import { useInterface,words } from '../lib/interface';
 import { Button } from '../components/ui';
 const routes=[
+ ['splitting','One report, three department tickets','एक रिपोर्ट, तीन विभाग',['Submit road, water and lighting faults','Assign the water ticket independently']],
+ ['inspection','Quarterly inspection and prevention','तिमाही निरीक्षण',['Record two separate leaks','Assign a quarterly inspection','Record findings and preventive work']],
+ ['channels','Telephone and WhatsApp intake','फोन और व्हाट्सऐप',['Describe a fault by telephone','Confirm the case and hear the ID','Check status through the keypad']],
  ['civic','Multilingual grievance and repair','बहुभाषी शिकायत और मरम्मत',['Submit Hindi report','Assign repair crew','Record progress','Submit completion evidence','Confirm repair']],
  ['pipeline','Twelve reports, one pipeline','बारह शिकायतें, एक पाइप',['Review 12 related reports and a separate library pipe','Assign one repair owner','Record field progress']],
  ['emergency','Accident and responder handover','दुर्घटना और उत्तरदाता हस्तांतरण',['Report accident','Open RELAY and add an observation','Request medical review','Acknowledge as the medical desk','Record handover']],
@@ -25,6 +28,8 @@ export default function Jury(){
       {v.case_id&&<><p className="break-all">{v.case_id}<br/>{v.incident_id}</p><p>{v.assessment?.summary}</p><p>{v.assessment?.urgency} · {v.department} · {v.status} · {v.owner}</p>
       <p>{t('Reports per incident','प्रति घटना रिपोर्ट')} · {v.linked?.join(' / ')}</p>{v.messages?.map((m,i)=><p key={i}>{m}</p>)}{v.recognition&&<p>Jan Samman · {v.recognition.points} demo points</p>}
       {v.scenario==='recognition'&&v.step===v.total&&<section><h3>Drishti · exercise outcomes</h3>{Object.entries(v.performance||{}).map(([desk,p])=><p key={desk}>{desk} · {p.verified}/{p.incidents} verified · {p.ratings_received} citizen ratings · sandbox quality score {p.demo_quality_score??'—'}</p>)}<p>Public comparative rankings require five rated incidents and a comparable peer.</p></section>}
+      {v.scenario==='splitting'&&<p>{v.messages?.join(' · ')}</p>}
+      {v.scenario==='channels'&&<p>{v.messages?.at(-1)}</p>}
       {v.original&&<p>Original recommendation · {v.original.category} · {v.original.suggested_department||'Review'}<br/>Current decision · {v.assessment?.category} · {v.department||'Review'}</p>}
       <details><summary>{t('Decision history','निर्णय इतिहास')}</summary><ol>{v.events.map((e,i)=><li key={i}>{human(e)}</li>)}</ol></details></>}
       {v.step<v.total&&<Button disabled={task.busy} onClick={()=>void task.run(async()=>setV(await request('/jury/advance',h,{step:v.step})))}>{selected?.[3][v.step]}</Button>}

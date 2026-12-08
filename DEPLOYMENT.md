@@ -1,5 +1,15 @@
 # Deployment
 
+## VERA and JanVaani configuration
+
+Run `npm run build`, set `TRIVENI_SERVE_WEB=1` and start the existing FastAPI entrypoint. Keep the SQLite parent directory on the service volume. Migration 006 is additive. The disposable channel exercise database lives alongside the canonical database. Preserve a consistent SQLite backup before a service upgrade. Start a single application process for the prototype.
+
+Check that `/api/health` returns JSON, that `/api/officer/command-center` requires a staff credential, and that `/#vera/overview` loads the exercise. Run the protected workflow against a disposable database before exercising production. A public HTTP 200 with HTML at the health URL indicates the backend route is unavailable.
+
+Set the exact external Twilio webhook URL for signature verification and put the Meta app secret and verification token in the server environment. The optional speech adapter uses `TRIVENI_STT_API_KEY`. Optional notification settings, a telephone handoff number and an SMS sender are listed in [.env.example](.env.example). Use a provider-approved WhatsApp phone ID and the Graph API version enabled for that application. Configure providers on a test number and sandbox mailbox first.
+
+Rollback the application image to the previous tested revision and keep the volume. Restore the pre-migration backup to a separate recovery volume if data recovery is needed. Verify the case count, receipt lookup and scoped report export before switching traffic.
+
 The existing public URL is [TRIVENI on Railway](https://triveni-production.up.railway.app/). During this release audit the public root returned HTML, and /api/health and /api/recognition returned that same HTML. This breaks the Jan Samman frontend request. The release image builds Vite and starts FastAPI on the assigned PORT. Static files and APIs share the same service.
 
 ## Run locally

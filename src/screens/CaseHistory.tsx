@@ -3,6 +3,7 @@ import RelayRoom from './RelayRoom';
 import { PublicOutcomes } from './Impact';
 import { useInterface, words } from '../lib/interface';
 import { Button } from '../components/ui';
+import { VerificationForm } from './Oversight';
 import { api, headersFor, pathFor, receipts, remember, request, type Ticket } from '../lib/live';
 
 import { dateTime, human, readPhoto, saveFile, type Detail, useTask, useTimelineUpdates } from '../lib/workflow';
@@ -73,7 +74,9 @@ function CitizenCase({ticket}:{ticket:Ticket}){
   const latest=detail?.feedback.find(f=>f.incident_id===detail.case.incident_id&&f.cycle===detail.work.cycle);
   return <article className="panel p-5 space-y-4"><div className="flex flex-wrap justify-between gap-3"><h2 className="break-all">{path.slice(7)}</h2><Button disabled={task.busy} onClick={()=>void task.run(load)}>Refresh timeline</Button></div>
     {task.error&&<p role="alert">{task.error}</p>}{!detail&&task.busy&&<p role="status">Loading record…</p>}
-    {detail&&<><p>Incident status · <strong>{human(detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
+    {detail&&<><p>Incident status · <strong>{human(detail.children?.length?detail.case_status:detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
+      <VerificationForm cid={detail.case.id} headers={headers} history={detail.verification||[]} citizen done={load}/>
+      {detail.children?.length? <section><h3>Department tickets · {human(detail.case_status)}</h3>{detail.children.map(child=><details key={child.id}><summary>{child.category} · {child.department||'Department review'} · {human(child.status)}</summary><CitizenCase ticket={{request_id:child.id.slice(3),token:ticket.token}}/></details>)}</section>:null}
       <RecordView detail={detail} headers={headers}/>
       <details><summary>Add evidence or photo</summary><EvidenceForm path={path} headers={headers} done={load}/></details>
       <form className="space-y-2" onSubmit={e=>{e.preventDefault();void task.run(async()=>{await request(path+'/message',headers,{note});setNote('');await load();});}}>

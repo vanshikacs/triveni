@@ -1,5 +1,11 @@
 # AI evaluation · 8 December 2026
 
+## Verification and operational ranking
+
+Open **More workspaces → AI evaluation** to see frozen regression and blind assessment results alongside the analyst's scoped verification queue. Confirmed invalid cases form the positive class. The dashboard derives TP, FP, TN and FN from review signals versus the latest authorized adjudication. Appealed and inconclusive cases do not enter the denominator. Accuracy, precision, recall, F1 and false-positive rate show insufficient labels for undefined ratios. These operational counts describe the reviewed subset and carry selection bias.
+
+Signals include repeated promotional links, conflicting reported positions and the same sanitized photograph across different incidents. They request human verification. They do not establish fraud. The appeal test records a flagged report, a citizen challenge and a genuine-case correction. A deterministic demonstration priority score uses the urgency band, first-review deadline, linked reports and escalation. Confidence remains uncalibrated. Scores are not predicted arrival times.
+
 The production intake API’s limited fallback classified 30/30 regression and 20/20 independent cases correctly. It raised P1 for all 7 and 8 annotated emergencies respectively. Its language detector correctly identified only 2 of the 10 Awadhi reports. Language identification, field transcription and emergency recognition require separate field validation before operational reliance.
 
 | Path and dataset | Category | Emergency recall | False positives | Correct issued routes | Abstained |

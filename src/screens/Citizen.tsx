@@ -28,6 +28,7 @@ export function CitizenHome(){
     </div>
     <div className="intake-shortcuts"><a href="#report/emergency" onClick={startNewIntake}><Siren/><span>{t('Report an emergency · RELAY','आपात रिपोर्ट और RELAY संवाद')}</span><ChevronRight/></a>
     <a href="#jury"><Landmark/><span>{t('Explore TRIVENI AI — Jury Demonstration','त्रिवेणी एआई का जूरी प्रदर्शन')}</span><ChevronRight/></a></div>
+    <div className="intake-shortcuts"><a href="#vera/overview"><ShieldCheck/><span><strong>VERA Command Center</strong><small>{t('Explore the fictional incident workspace','काल्पनिक घटना कार्यक्षेत्र देखें')}</small></span><ChevronRight/></a><a href="#janvaani"><Headphones/><span><strong>JanVaani</strong><small>{t('Telephone, WhatsApp and audio assistance','फ़ोन, व्हाट्सऐप और ऑडियो सहायता')}</small></span><ChevronRight/></a></div>
     <a href="#impact" className="quiet-btn">{t('Impact, public updates and pilot roadmap','प्रभाव, जन अपडेट और पायलट योजना')}</a>
     {!!saved.length&&<section className="panel p-4"><h2>{t('Latest saved receipt','नवीनतम रसीद')}</h2><a className="break-all underline" href="#history">{pathFor(saved[0]).slice(7)}</a></section>}
     <div className="assist-line"><Headphones size={19}/><span>{t('Grievance assistance','शिकायत सहायता')}</span><a href="tel:1076">1076</a><a href="https://jansunwai.up.nic.in/" rel="noreferrer">Jansunwai <ArrowUpRight size={14}/></a></div>

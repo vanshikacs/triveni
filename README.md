@@ -1,5 +1,11 @@
 # TRIVENI AI · Team SheCodes
 
+## Open the command center
+
+The [VERA exercise](http://localhost:5173/#vera/overview) opens all nine screenshot views with six fictional Lucknow incidents. The [staff command center](http://localhost:5173/#overview) reads the signed-in user's cases. The [citizen portal](http://localhost:5173/#home), [JanVaani channel exercise](http://localhost:5173/#janvaani) and [guided jury](http://localhost:5173/#jury) share the same application. For a single-process production build, use the same hash routes on port 8000.
+
+Use the profile menu to sign in from the exercise. Signed-in staff can open Vibhag Connect, inspection assignments, RELAY, AI evaluation and system health from **More workspaces**. The [feature inventory](FEATURE_COMPLETION.md) records provider dependencies and outstanding work.
+
 Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the five guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
 
 | Release guide | Contents |

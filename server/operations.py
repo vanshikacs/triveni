@@ -118,7 +118,15 @@ def timeline(cid:str,authorization:str=Header(default=""),x_case_token:str=Heade
     with connection() as db:
         row=row_for(db,cid)
         actor=authorize(row,authorization,x_case_token)
-        return ticket_detail(db,row,staff_view=actor!="citizen")
+        from .tickets import children
+        data=ticket_detail(db,row,staff_view=actor!="citizen")
+        from .oversight import reviews
+        data["verification"]=reviews(db,cid)
+        data["children"]=children(db,cid,actor)
+        if any(c["status"]!="withdrawn" for c in data["children"]):
+            complete=all(c["status"] in {"verified","withdrawn"} for c in children(db,cid,"citizen"))
+            data["case_status"]="verified" if complete else "child_tickets_in_progress"
+        return data
 
 
 def clean_photo(value):
@@ -157,6 +165,9 @@ def upload(cid:str,body:Evidence,authorization:str=Header(default=""),x_case_tok
             raise HTTPException(409,"Evidence limit reached for this case.")
         db.execute("INSERT INTO case_evidence(id,case_id,at,actor,caption,jpeg) VALUES(?,?,?,?,?,?)",
                    (eid,cid,time.time(),actor,body.caption,photo))
+        if photo:
+            from hashlib import sha256
+            db.execute("INSERT INTO image_fingerprints VALUES(?,?,?)",(eid,cid,sha256(photo).hexdigest()))
         audit(db,cid,"evidence_added",actor,evidence_refs=[eid],decision=eid,reason="Case evidence submitted.")
         if actor=="citizen":
             row=row_for(db,cid)
@@ -251,6 +262,10 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
     with connection(True) as db:
         row=scoped(actor,row_for(db,cid))
         iid=row["incident_id"]
+        if db.execute("SELECT 1 FROM withdrawn_tickets WHERE child=?",(cid,)).fetchone():
+            raise HTTPException(409,"This child ticket was withdrawn after review.")
+        if body.action not in {"message","clarify","approve_brief"} and db.execute("SELECT 1 FROM active_child_tickets WHERE parent=?",(cid,)).fetchone():
+            raise HTTPException(409,"Apply this action to an individual child ticket.")
         linked=members(db,iid)
         for item in linked:
             scoped(actor,item)

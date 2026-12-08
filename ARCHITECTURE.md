@@ -1,5 +1,15 @@
 # TRIVENI AI architecture
 
+## Command center and channel integration
+
+VERA reads a role-scoped incident projection at `GET /api/officer/command-center`. Case detail joins assessment evidence, reported observations, work state, case events and audit references. Maps load street tiles on request in staff mode. RELAY participant counts come from expiring membership records. Browser-only exercise activity has a separate session-storage namespace.
+
+Migration 006 adds parent-child relations, withdrawn splits, verification decisions, image fingerprints, inspection assignments, notification delivery and conversation state. Independent civic clauses create child cases in the assessment transaction. Each child keeps an excerpt and the parent ownership boundary. The operations inbox excludes active parent containers and withdrawn children. The citizen timeline derives overall completion from every active child.
+
+JanVaani stores keyed channel identities and idempotent message receipts. Confirmation persists the case before inference. Telephone and WhatsApp webhooks authenticate provider requests. Browser channel exercises resolve SQLite connections to a separate sibling database through a request-local context. Jury scenarios retain the existing disposable worker snapshots.
+
+The notification outbox is written with the triggering audit event. A lifespan worker leases queued items, retries temporary delivery failures and periodically records first-review reminders. The default transport records a local sandbox result. SMTP acceptance and internal acknowledgement are tracked separately.
+
 The FastAPI service serves the compiled React application and the /api routes from one origin. SQLite in WAL mode holds individual citizen reports, shared incidents, reviewed work, per-case evidence, feedback, contribution consent and append-only decision events. An incident can have twelve reports and one crew assignment. Case ownership continues to control private attachments, messages and feedback.
 
 ## From report to resolution

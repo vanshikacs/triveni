@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AudioCapture } from './JanVaani';
 import { Check, ChevronRight, ImagePlus, Loader2, MapPin, Mic, Square, Trash2, Waves } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { SAMPLE_COMPLAINTS, CATEGORY_LABEL, placeById } from '../lib/seed';
@@ -202,6 +203,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                 )}
               </div>
             </div>
+            {!walkthrough&&<details className="my-2"><summary>Record or upload audio for transcription</summary><AudioCapture onText={v=>{setText(v);setChannel('voice');}}/></details>}
             <textarea id="complaint" required maxLength={4000} lang={lang} value={text} onChange={(e) => { setText(e.target.value); setChannel('text'); }} rows={6}
               className={cx('field resize-y text-[17px] leading-[1.75] min-h-[168px]', lang === 'hi' && 'hi')} />
             {(voiceSim || channel === 'voice') && (

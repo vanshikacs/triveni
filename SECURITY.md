@@ -1,5 +1,13 @@
 # Security and access
 
+## Command-center release
+
+The public VERA exercise contains fictional records and writes only to its browser session. Operational data, exports, delivery acknowledgements, source excerpts and room participation use existing server-side scope checks. The private map requests external tiles only after staff activation. An export records an audit event. CSV fields beginning with spreadsheet formula characters are escaped.
+
+Twilio signs the configured external webhook URL and form parameters. Meta signs the original webhook body using the app secret. Channel sessions store keyed identity hashes. Treat the channel secret as a persistent credential. Incoming images are bounded, decoded and re-encoded. Media downloads accept HTTPS from known Meta delivery hosts. Browser recordings stay in memory until a user opts into provider transcription. Personal data retention, carrier identity assurance, provider terms and government authorization require deployment review.
+
+Real SMTP delivery requires configured addresses, TLS and the public workspace origin. Keep the production recipient directory empty until the responsible departments authorize delivery. Emails contain an event and case reference. Public emergency assistance remains available through 112.
+
 Citizens can report anonymously. A private high-entropy receipt grants access to one case. Optional pseudonymous accounts use scrypt with random salts and individually scoped receipt recovery. Linking an account requires both an authenticated session and a valid case receipt. A downloaded receipt remains a bearer credential. Citizens choose whether to save drafts or contribute to public counts.
 
 Staff credentials stay in the server environment. The browser exchanges an entered staff credential for a hashed, expiring one-hour session. Sign-out revokes it. Rotating the original credential invalidates its sessions. Existing API clients can still present their private service credential. Central officers, reviewers, geographically scoped officers, supervisors, read-only auditors, district administrators and designated responder desks have different permissions. Production deployments need individually issued staff credentials and institution-managed identity.

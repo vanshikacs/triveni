@@ -88,6 +88,7 @@ def initialize():
         db.executescript(SCHEMA)
         db.executescript((Path(__file__).parent/"migrations/003_operations.sql").read_text(encoding="utf8"))
         db.executescript((Path(__file__).parent/"migrations/005_coordination.sql").read_text(encoding="utf8"))
+        db.executescript((Path(__file__).parent/"migrations/006_governance.sql").read_text(encoding="utf8"))
 
 
 def dump(value):
@@ -139,8 +140,10 @@ def audit(db, cid, action, actor, **fields):
     fields.setdefault("role", "department" if actor.startswith("desk/") else actor)
     fields.setdefault("previous", None)
     fields.setdefault("decision", None)
-    db.execute("INSERT INTO triage_log(case_id,at,actor,action,payload) VALUES(?,?,?,?,?)",
+    entry=db.execute("INSERT INTO triage_log(case_id,at,actor,action,payload) VALUES(?,?,?,?,?)",
                (cid, time.time(), actor, action, dump(fields)))
+    from .notifications import enqueue
+    enqueue(db,cid,action,str(entry.lastrowid),fields)
 
 
 def row_for(db, cid):
@@ -157,7 +160,8 @@ def digest(token):
 def owner(row, token):
     if not token or not hmac.compare_digest(row["owner_hash"], digest(token)):
         with connection() as db:
-            if not token or not db.execute("SELECT 1 FROM citizen_wallet WHERE case_id=? AND recovery_hash=?",(row["id"],digest(token))).fetchone():
+            if not token or not db.execute("""SELECT 1 FROM citizen_wallet WHERE recovery_hash=? AND
+                    (case_id=? OR case_id=(SELECT parent FROM child_tickets WHERE child=?))""",(digest(token),row["id"],row["id"])).fetchone():
                 raise HTTPException(404, "Case unavailable.")
 
 
@@ -386,14 +390,16 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
               reason="Analysis lease acquired.")
     started = time.perf_counter()
     try:
-        run = await assess(row["text"], row["location_id"], row["location_label"])
+        from .datasets import channel_exercise
+        run = (await assess(row["text"],row["location_id"],row["location_label"],use_model=False) if channel_exercise.get()
+               else await assess(row["text"],row["location_id"],row["location_label"]))
     except Exception:
         # Preserve the safety floor even if a provider adapter fails unexpectedly.
         d = deterministic(row["text"], row["location_id"], row["location_label"])
         run = Run(d,None,"analysis_interrupted",round((time.perf_counter()-started)*1000,2),None,0)
     d = run.decision
     scores,semantic_state={},None
-    if os.getenv("TRIVENI_EMBEDDING_MODEL") and row["lease"] is None:
+    if not channel_exercise.get() and os.getenv("TRIVENI_EMBEDDING_MODEL") and row["lease"] is None:
         from .semantic import similarities
         with connection() as db:
             preliminary=link_candidates(db,row,d.category)
@@ -451,6 +457,8 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
         if candidates:
             audit(db,cid,"links_proposed","rules", candidates=candidates,rule_version=VERSION,
                   decision=[v["incident_id"] for v in candidates],reason="Shared asset, marker, area and landmark within the time window.")
+        from .tickets import split_independent
+        split_independent(db,row_for(db,cid))
         return present(row_for(db,cid))
 
 

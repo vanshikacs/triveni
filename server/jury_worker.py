@@ -37,14 +37,33 @@ async def step(scenario,n,key):
     def resolve():
         ev=ops.upload(cid,ops.Evidence(caption="Synthetic field inspection and repair proof."),officer,"")
         act("resolve","Crew submitted repair evidence for citizen verification.",evidence_id=ev["id"])
+    if scenario=="channels":
+        from .janvaani import conversation
+        reply=await conversation("telephone","exercise",key,["A streetlight is broken near the library.","1","2"][n],str(n))
+        return dict(case_id=reply["case_id"],messages=[reply["reply"]],cases=int(bool(reply["case_id"])),
+                    incidents=int(bool(reply["case_id"])),events=[reply["state"]],status=reply["state"])
     if n==0:
         if scenario=="pipeline":
             await seed()
         else:
-            text={"civic":"सड़क में गहरा गड्ढा है।","emergency":"Road accident. A passenger is unconscious and bleeding heavily.",
+            text={"splitting":"Road is broken; water pipe is leaking; streetlight is not working.","inspection":"A pipe leaks at the library gate.","civic":"सड़क में गहरा गड्ढा है।","emergency":"Road accident. A passenger is unconscious and bleeding heavily.",
                   "correction":"A streetlight is broken at the library.","recognition":"The water pipe is leaking at the blue gate."}[scenario]
             cases.receive(cases.Intake(request_id=rid,text=text,location_id="municipal_corporation-249234"),token)
             await cases.process(cid,token,"")
+            if scenario=="inspection":
+                second=uuid5(NAMESPACE_URL,key+"second")
+                cases.receive(cases.Intake(request_id=second,text="A water pipe is leaking near the market.",location_id="municipal_corporation-249234"),token)
+                await cases.process("TC-"+second.hex,token,"")
+    elif scenario=="splitting":
+        child=next(r for r in detail()["children"] if r["category"]=="water")
+        ops.transition(child["id"],ops.Action(action="assign",revision=0,note="Water ticket accepted independently.",assignee="Water repair team"),officer)
+    elif scenario=="inspection":
+        from . import oversight
+        from datetime import date
+        today=date.today();q=f"{today.year}-Q{(today.month-1)//3+1}"
+        report=oversight.inspections(q,admin)
+        if n==1:oversight.assign(oversight.Assignment(quarter=q,case_id=report["recurrence"][0]["case_id"],reason="Inspect the two separately reported leaks."),admin)
+        else:oversight.findings(report["assignments"][0]["id"],oversight.Finding(revision=0,findings="Exercise inspection found worn joints.",follow_up="Verify the replacements next quarter."),admin)
     elif scenario=="pipeline":
         if n==1:act("assign","One work order for the reviewed twelve-case pipe incident.",assignee="Demo water crew")
         else:act("progress","The crew inspected the common pipe. The library job remains separate.")
@@ -85,7 +104,7 @@ async def step(scenario,n,key):
        assessment=case()["current"],original=next(r["original"] for r in cases.queue(officer) if r["id"]==cid),
        status=ticket["work"]["status"],department=case()["current"]["suggested_department"],owner=ticket["work"]["assignee"],
        recognition=ticket["recognition"],performance=state["performance"],events=[e["action"] for e in history[-8:]],
-       messages=[e["note"] for e in ticket["timeline"][-3:]],linked=[len(g["cases"]) for g in gov.incidents(officer)])
+       messages=([c["category"]+" · "+str(c["department"])+" · "+c["status"] for c in ticket.get("children",[])] if scenario=="splitting" else [e["note"] for e in ticket["timeline"][-3:]]),linked=[len(g["cases"]) for g in gov.incidents(officer)])
 
 if __name__=="__main__":
     result=asyncio.run(step(*json.load(sys.stdin)))

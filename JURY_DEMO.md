@@ -1,5 +1,11 @@
 # Jury demonstration
 
+## VERA screenshot walkthrough
+
+Open **VERA Command Center** from the citizen navigation. Select Incidents, filter Critical and open VR-1111. Generate its briefing, record a simulated approval, add an incident update, inspect the map and join an exercise room. Search VR-1111 in Reports and export the filtered CSV. Open Analytics to inspect the distribution. This preview has six fictional incidents. Refresh retains its exercise actions in the current tab.
+
+The database-backed jury additionally offers **One report, three department tickets**, **Quarterly inspection and prevention** and **Telephone and WhatsApp intake**. Each step runs against a private SQLite snapshot. The JanVaani page also accepts typed telephone or WhatsApp exercise turns. Describe a fictional problem, confirm it and request its status. **Hear reply** uses device speech synthesis.
+
 Open [the local jury portal](http://localhost:8000/#jury). The homepage also has an **Explore TRIVENI AI — Jury Demonstration** link. Each visitor gets a private, expiring synthetic database. Buttons perform actual backend actions. You can refresh between steps. **Reset my fictional exercise** resets only your session. Staff credentials, browser developer tools and paid APIs are unnecessary.
 
 | Choose | Sequence and outcome |

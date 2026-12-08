@@ -66,7 +66,8 @@ def run_browser(check):
         db_path=str(Path(tmp)/"workflow.sqlite3")
         officer,reviewer=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
         os.environ.update(TRIVENI_SERVE_WEB="1",TRIVENI_DATA_DB=db_path,TRIVENI_OFFICER_TOKEN=officer,TRIVENI_REVIEWER_TOKEN=reviewer)
-        for name in ("OPENAI_API_KEY","ANTHROPIC_API_KEY","TRIVENI_LLM_API_KEY"):
+        for name in ("OPENAI_API_KEY","ANTHROPIC_API_KEY","TRIVENI_LLM_API_KEY","TRIVENI_STT_API_KEY","TRIVENI_TTS_API_KEY",
+                     "TRIVENI_SMTP_HOST","TRIVENI_EMBEDDING_MODEL"):
             os.environ.pop(name,None)
         sock=socket.socket()
         sock.bind(("127.0.0.1",0))

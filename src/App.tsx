@@ -6,6 +6,8 @@ import { PortalShell, restrictedRoutes, stateOnly } from './components/PortalShe
 import { InterfaceContext, words, type Locale, type Staff } from './lib/interface';
 import { request } from './lib/live';
 import { CitizenHome, Profile } from './screens/Citizen';
+import { isSection } from './lib/vera';
+const VeraWorkspace=lazy(()=>import('./screens/VeraWorkspace')), JanVaani=lazy(()=>import('./screens/JanVaani')), Oversight=lazy(()=>import('./screens/Oversight'));
 const Jury=lazy(()=>import('./screens/Jury')), Impact=lazy(()=>import('./screens/Impact'));
 
 const Report=lazy(()=>import('./screens/Report')), Department=lazy(()=>import('./screens/Department')), CaseQueue=lazy(()=>import('./screens/CaseQueue'));
@@ -33,7 +35,7 @@ function SignIn({route,enter,locale}:{route:string;enter:(s:Staff)=>void;locale:
     <button className="primary-link" disabled={busy}>{busy?t('Verifying…','जाँच जारी…'):route==='command'?t('Open queue','कतार खोलें'):t('Open workspace','कार्यक्षेत्र खोलें')}</button>{error&&<p role="alert">{error}</p>}</form></article></div>;
 }
 export default function App(){
-  const [[seg,param],setRoute]=useState(readRoute);const [staff,setStaff]=useState<Staff|null>(null);
+  const [[seg,param,incident],setRoute]=useState(readRoute);const [staff,setStaff]=useState<Staff|null>(null);
   const [locale,setLanguage]=useState<Locale>(()=>localStorage.getItem('triveni-interface-language')==='hi'?'hi':'en');
   const {reset}=useStore(),toast=useToast(),{ask,node}=useConfirm();
   function setLocale(v:Locale){localStorage.setItem('triveni-interface-language',v);setLanguage(v);}
@@ -42,10 +44,14 @@ export default function App(){
   useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
   const legacy=seg==='walkthroughReport'||seg==='walkthroughCommand'||seg==='intelligence'||seg==='walkthrough'||(seg==='command'&&param?.startsWith('INC-'));
   const restricted=!legacy&&(restrictedRoutes.has(seg)||seg==='review');
+  const logout=()=>{if(staff)void request('/staff/logout',{Authorization:'Bearer '+staff.token},{}).catch(()=>{});setStaff(null);};
+  if(seg==='vera'||staff&&isSection(seg))return <InterfaceContext.Provider value={{locale,setLocale,staff}}><Suspense fallback={<p role="status">Loading command center…</p>}><VeraWorkspace key={seg==='vera'?'exercise':staff?.identity} view={seg==='vera'?param||'overview':seg} chosen={seg==='vera'?incident:param} demo={seg==='vera'} onLogout={logout}/></Suspense></InterfaceContext.Provider>;
   let screen;
   if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale}/>;
   else if(stateOnly.has(seg)&&staff?.role!=='reviewer')screen=<section className="citizen-page"><h1>State reviewer access required</h1><a href="#desk">Open department workspace</a></section>;
-  else if(seg==='desk'||seg==='priority'||seg==='orchestrator'||seg==='relay'||seg==='map')screen=<Department key={seg+'/'+(param||'')} mode={seg} initialCase={param} token={staff!.token}/>;
+  else if(seg==='desk'||seg==='fieldmap'||seg==='priority'||seg==='orchestrator'||seg==='relay'||seg==='map')screen=<Department key={seg+'/'+(param||'')} mode={seg==='fieldmap'?'map':seg} initialCase={param} token={staff!.token}/>;
+  else if(seg==='janvaani')screen=<JanVaani/>;
+  else if(seg==='inspections'||seg==='evaluation')screen=<Oversight view={seg} token={staff!.token}/>;
   else if(seg==='state')screen=<State token={staff!.token}/>;
   else if(seg==='review'||(seg==='command'&&!legacy))screen=<CaseQueue key={param} initialCase={param} credential={staff!.token}/>;
   else if(restricted)screen=<Tools key={seg} view={seg} staff={staff!}/>;

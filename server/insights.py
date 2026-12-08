@@ -42,7 +42,8 @@ def selected_export(body:Selection,authorization:str=Header(default="")):
             for key in dict.fromkeys(body.ids):
                 if key not in items:raise HTTPException(404,"Export selection unavailable.")
                 r=items[key]
-                out.append({k:r[k] for k in ("incident_id","district","category","department","status","priority","received")})
+                out.append({k:r[k] for k in ("incident_id","district","category","department","status","priority","received")}
+                           | {"location":row_for(db,r["cases"][0])["location_label"] or r["area"]})
                 cases[r["cases"][0]]=key
         for cid,iid in cases.items():
             audit(db,cid,"summary_exported",actor,entity_type="incident",entity_id=iid,decision=body.kind)

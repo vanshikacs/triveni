@@ -16,9 +16,9 @@ type Incident = Work & {department:string|null;category:string|null;priority:str
 const names:Record<string,string> = Object.fromEntries(directory.departments.map(d=>[d.id,d.name]));
 const labels:Record<string,string>={verify:'Verify intake evidence',reject:'Reject with supervisor reason',accept:'Accept responsibility',assign:'Assign officer',progress:'Record field progress',transfer:'Transfer department',clarify:'Request information',
   resolve:'Submit completed repair',escalate:'Escalate for review',approve_brief:'Approve emergency brief',message:'Send case message',reopen:'Reopen complaint'};
-function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:string;reload:()=>Promise<void>;mode:string}) {
+export function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:string;reload:()=>Promise<void>;mode:string}) {
   const {staff,locale}=useInterface();const t=(en:string,hi:string)=>words(locale,en,hi);
-  const [action,setAction]=useState(mode==='relay'?'message':mode==='orchestrator'?'assign':'accept'),[note,setNote]=useState(''),[assignee,setAssignee]=useState('');
+  const [action,setAction]=useState(mode==='brief'&&(detail.case.safety.length||detail.case.current?.urgency==='P1')?'approve_brief':mode==='relay'?'message':mode==='orchestrator'?'assign':'accept'),[note,setNote]=useState(''),[assignee,setAssignee]=useState('');
   const [translated,setTranslated]=useState(''),[lang,setLang]=useState('en'),[desk,setDesk]=useState('');
   const [source,setSource]=useState(''),[interpretation,setInterpretation]=useState('');
   const [proof,setProof]=useState(''),[contribution,setContribution]=useState(''),[reason,setReason]=useState('');

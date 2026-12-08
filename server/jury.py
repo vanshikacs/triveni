@@ -19,7 +19,7 @@ from .operations import Form
 
 router=APIRouter(prefix="/api/jury")
 slots=threading.BoundedSemaphore(2)
-TOURS={"civic":5,"pipeline":3,"emergency":5,"correction":4,"recognition":6}
+TOURS={"civic":5,"pipeline":3,"emergency":5,"correction":4,"recognition":6,"splitting":2,"inspection":3,"channels":3}
 
 def registry():
     path=database_path().with_suffix(".jury.sqlite3")
@@ -32,7 +32,7 @@ def registry():
     return db
 
 class Start(Form):
-    scenario:Literal["civic","pipeline","emergency","correction","recognition"]
+    scenario:Literal["civic","pipeline","emergency","correction","recognition","splitting","inspection","channels"]
 
 class Advance(Form):
     step:int=Field(ge=0,le=6)
