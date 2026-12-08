@@ -1,0 +1,233 @@
+{
+  "version": 1,
+  "id_namespace": "TRV- identifiers are internal demonstration routing desks.",
+  "verification_status": "assumed_demo_mapping",
+  "jurisdictions": {
+    "rural": [
+      "block-944",
+      "block-947",
+      "village-165576",
+      "village-165613",
+      "village-165654",
+      "village-165655"
+    ],
+    "urban": [
+      "municipal_corporation-249234"
+    ],
+    "district": [
+      "district-129",
+      "district-162",
+      "district-183"
+    ]
+  },
+  "sla_policy": {
+    "label": "Demonstration SLA only",
+    "metric": "Hours from complaint receipt to first desk review",
+    "clock": "Elapsed hours, 24/7",
+    "authority": "Assumed for the prototype. No government commitment or emergency response time is implied."
+  },
+  "departments": [
+    {
+      "id": "TRV-water-rural",
+      "name": "Rural drinking-water desk",
+      "issue_categories": [
+        "water"
+      ],
+      "jurisdictions": [
+        "rural"
+      ],
+      "escalation_authority": "Block water supply coordinator",
+      "demo_first_review_hours": 8,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-water-urban",
+      "name": "Municipal water supply desk",
+      "issue_categories": [
+        "water"
+      ],
+      "jurisdictions": [
+        "urban"
+      ],
+      "escalation_authority": "Municipal water supply supervisor",
+      "demo_first_review_hours": 8,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-sanitation",
+      "name": "Local body sanitation desk",
+      "issue_categories": [
+        "sanitation"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban"
+      ],
+      "escalation_authority": "Local sanitation supervisor",
+      "demo_first_review_hours": 12,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-roads",
+      "name": "Public road maintenance desk",
+      "issue_categories": [
+        "road"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "District roads coordinator",
+      "demo_first_review_hours": 24,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-power",
+      "name": "Electricity distribution desk",
+      "issue_categories": [
+        "power"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "Distribution subdivision supervisor",
+      "demo_first_review_hours": 4,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-lighting",
+      "name": "Public lighting maintenance desk",
+      "issue_categories": [
+        "streetlight"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban"
+      ],
+      "escalation_authority": "Local lighting supervisor",
+      "demo_first_review_hours": 24,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-health",
+      "name": "Public health services desk",
+      "issue_categories": [
+        "health"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "District health coordinator",
+      "demo_first_review_hours": 8,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-schools",
+      "name": "Basic education desk",
+      "issue_categories": [
+        "education"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "District education coordinator",
+      "demo_first_review_hours": 24,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-municipal",
+      "name": "Municipal services desk",
+      "issue_categories": [
+        "municipal"
+      ],
+      "jurisdictions": [
+        "urban"
+      ],
+      "escalation_authority": "Municipal grievance supervisor",
+      "demo_first_review_hours": 24,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-police",
+      "name": "Police assistance review desk",
+      "issue_categories": [
+        "police"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "District duty supervisor",
+      "demo_first_review_hours": 1,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-fire",
+      "name": "Fire and emergency review desk",
+      "issue_categories": [
+        "fire"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "Fire duty supervisor",
+      "demo_first_review_hours": 1,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-disaster",
+      "name": "District disaster management desk",
+      "issue_categories": [
+        "disaster"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "District emergency coordinator",
+      "demo_first_review_hours": 1,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-child-services",
+      "name": "Women and child development desk",
+      "issue_categories": [
+        "anganwadi"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "Child development project supervisor",
+      "demo_first_review_hours": 12,
+      "verification_status": "assumed_demo_mapping"
+    },
+    {
+      "id": "TRV-review",
+      "name": "District grievance review desk",
+      "issue_categories": [
+        "other"
+      ],
+      "jurisdictions": [
+        "rural",
+        "urban",
+        "district"
+      ],
+      "escalation_authority": "District grievance supervisor",
+      "demo_first_review_hours": 12,
+      "verification_status": "assumed_demo_mapping"
+    }
+  ]
+}

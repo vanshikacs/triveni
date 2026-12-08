@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ValidationError
+from .datasets import database_path, read_demo
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
@@ -84,6 +86,14 @@ SCHEMA = {
 @app.get("/api/health")
 def health():
     return {"ok": True, "llm_configured": bool(OPENAI_API_KEY), "model": OPENAI_MODEL if OPENAI_API_KEY else None}
+
+
+@app.get("/api/datasets/demo")
+def demo_catalog():
+    try:
+        return read_demo(database_path())
+    except (sqlite3.Error, KeyError) as exc:
+        raise HTTPException(status_code=503, detail="Demo dataset unavailable. Run python -m server.datasets.") from exc
 
 
 @app.post("/api/analyze", response_model=AnalyzeOut)

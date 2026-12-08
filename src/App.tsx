@@ -6,6 +6,7 @@ import Entry from './screens/Entry';
 import Report from './screens/Report';
 import Intelligence from './screens/Intelligence';
 import Command from './screens/Command';
+import SampleCases from './screens/SampleCases';
 
 /** Routes are plain hash names (#report, #command-INC-2041) so links survive any static host or sandbox. */
 export function toHash(path: string) {
@@ -59,6 +60,7 @@ export default function App() {
     { key: 'report', label: 'Report an issue', href: '/report' },
     { key: 'intelligence', label: 'Intelligence', href: latestCase ? `/intelligence/${latestCase}` : '/intelligence' },
     { key: 'command', label: 'Command centre', href: '/command' },
+    { key: 'samples', label: 'Sample cases', href: '/samples' },
   ];
   const active = seg ?? '';
 
@@ -67,6 +69,7 @@ export default function App() {
   else if (seg === 'report') screen = <Report />;
   else if (seg === 'intelligence') screen = <Intelligence complaintId={param} />;
   else if (seg === 'command') screen = <Command incidentId={param} />;
+  else if (seg === 'samples') screen = <SampleCases />;
   else screen = <Entry />;
 
   return (

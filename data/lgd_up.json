@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "publisher": "Ministry of Panchayati Raj, Government of India",
+  "directory_url": "https://lgdirectory.gov.in/",
+  "retrieved_on": "2026-12-08",
+  "sources": {
+    "states": {
+      "url": "https://lgdirectory.gov.in/webservices/lgdws/stateList",
+      "method": "POST",
+      "selection_field": "stateCode",
+      "selected_codes": [
+        9
+      ]
+    },
+    "districts": {
+      "url": "https://lgdirectory.gov.in/webservices/lgdws/districtList?stateCode=9",
+      "method": "POST",
+      "selection_field": "districtCode",
+      "selected_codes": [
+        129,
+        162,
+        183
+      ]
+    },
+    "blocks": {
+      "url": "https://lgdirectory.gov.in/webservices/lgdws/blockList?districtCode=129",
+      "method": "POST",
+      "selection_field": "blockCode",
+      "selected_codes": [
+        944,
+        947
+      ]
+    },
+    "subdistricts": {
+      "url": "https://lgdirectory.gov.in/webservices/lgdws/subdistrictList?districtCode=129",
+      "method": "POST",
+      "selection_field": "subdistrictCode",
+      "selected_codes": [
+        901
+      ]
+    },
+    "municipal": {
+      "url": "https://lgdirectory.gov.in/webservices/lgdws/localBodyList?stateCode=9&localbodyTypeCode=4",
+      "method": "POST",
+      "selection_field": "localBodyCode",
+      "selected_codes": [
+        249234
+      ]
+    },
+    "village_hierarchy": {
+      "url": "https://lgdirectory.gov.in/webservices/lgdws/villageListWithHierarchy?subDistrictCode=901",
+      "method": "POST",
+      "selection_field": "villageCode",
+      "selected_codes": [
+        165613,
+        165576,
+        165654,
+        165655
+      ]
+    }
+  },
+  "entities": [
+    {
+      "id": "state-9",
+      "kind": "state",
+      "lgd_code": 9,
+      "name": "Uttar Pradesh",
+      "parents": [],
+      "source": "states"
+    },
+    {
+      "id": "district-129",
+      "kind": "district",
+      "lgd_code": 129,
+      "name": "Bara Banki",
+      "parents": [
+        "state-9"
+      ],
+      "source": "districts"
+    },
+    {
+      "id": "district-162",
+      "kind": "district",
+      "lgd_code": 162,
+      "name": "Lucknow",
+      "parents": [
+        "state-9"
+      ],
+      "source": "districts"
+    },
+    {
+      "id": "district-183",
+      "kind": "district",
+      "lgd_code": 183,
+      "name": "Sitapur",
+      "parents": [
+        "state-9"
+      ],
+      "source": "districts"
+    },
+    {
+      "id": "block-944",
+      "kind": "block",
+      "lgd_code": 944,
+      "name": "Dariyabad",
+      "parents": [
+        "district-129"
+      ],
+      "source": "blocks"
+    },
+    {
+      "id": "block-947",
+      "kind": "block",
+      "lgd_code": 947,
+      "name": "Haidargarh",
+      "parents": [
+        "district-129"
+      ],
+      "source": "blocks"
+    },
+    {
+      "id": "subdistrict-901",
+      "kind": "subdistrict",
+      "lgd_code": 901,
+      "name": "Haidergarh",
+      "parents": [
+        "district-129"
+      ],
+      "source": "subdistricts"
+    },
+    {
+      "id": "municipal_corporation-249234",
+      "kind": "municipal_corporation",
+      "lgd_code": 249234,
+      "name": "Lucknow",
+      "parents": [
+        "state-9"
+      ],
+      "source": "municipal"
+    },
+    {
+      "id": "gram_panchayat-51959",
+      "kind": "gram_panchayat",
+      "lgd_code": 51959,
+      "name": "Ohraamau",
+      "parents": [
+        "block-947"
+      ],
+      "source": "village_hierarchy"
+    },
+    {
+      "id": "village-165613",
+      "kind": "village",
+      "lgd_code": 165613,
+      "name": "Baharamau",
+      "parents": [
+        "subdistrict-901",
+        "block-947",
+        "gram_panchayat-51959"
+      ],
+      "source": "village_hierarchy"
+    },
+    {
+      "id": "gram_panchayat-51941",
+      "kind": "gram_panchayat",
+      "lgd_code": 51941,
+      "name": "Harpalpur",
+      "parents": [
+        "block-947"
+      ],
+      "source": "village_hierarchy"
+    },
+    {
+      "id": "village-165576",
+      "kind": "village",
+      "lgd_code": 165576,
+      "name": "Harpalpur",
+      "parents": [
+        "subdistrict-901",
+        "block-947",
+        "gram_panchayat-51941"
+      ],
+      "source": "village_hierarchy"
+    },
+    {
+      "id": "gram_panchayat-51929",
+      "kind": "gram_panchayat",
+      "lgd_code": 51929,
+      "name": "Chiraiya",
+      "parents": [
+        "block-947"
+      ],
+      "source": "village_hierarchy"
+    },
+    {
+      "id": "village-165654",
+      "kind": "village",
+      "lgd_code": 165654,
+      "name": "Bali Pur",
+      "parents": [
+        "subdistrict-901",
+        "block-947",
+        "gram_panchayat-51929"
+      ],
+      "source": "village_hierarchy"
+    },
+    {
+      "id": "village-165655",
+      "kind": "village",
+      "lgd_code": 165655,
+      "name": "Chakdoma",
+      "parents": [
+        "subdistrict-901",
+        "block-947",
+        "gram_panchayat-51929"
+      ],
+      "source": "village_hierarchy"
+    }
+  ],
+  "unverified": [
+    {
+      "kind": "ward",
+      "demo_place_id": "lko-ward-9",
+      "lgd_code": null,
+      "status": "requires_verification"
+    },
+    {
+      "kind": "ward",
+      "demo_place_id": "lko-ward-14",
+      "lgd_code": null,
+      "status": "requires_verification"
+    }
+  ]
+}
