@@ -1,0 +1,97 @@
+"""Compare the actual frozen browser baseline with the production Python decision engine."""
+import argparse
+import asyncio
+from datetime import datetime
+import hashlib
+import json
+import math
+from pathlib import Path
+import subprocess
+from time import perf_counter
+from dotenv import load_dotenv
+
+from server.datasets import ROOT, DATA
+from server.intelligence import desks, incident_candidates
+from server.model import assess, settings
+
+
+async def measure(rows, live):
+    prior, by_id, elapsed, costs, missed, false_alarms = [], {}, [], [], [], []
+    category_hits = emergencies = routed = desk_hits = actual_pairs = proposed = matched = provider_failures = 0
+    for row in rows:
+        # Predictions consume only the observation and previous observations/predictions.
+        start = perf_counter()
+        run = await assess(row["text"], row["location_id"], use_model=live)
+        d = run.decision
+        received = datetime.fromisoformat(row["reported_at"].replace("Z","+00:00")).timestamp()
+        links = incident_candidates(row["text"], d.category, d.location, received, prior)
+        elapsed.append(1000*(perf_counter()-start))
+        costs.append(run.cost_usd)
+        provider_failures += int(live and bool(run.fallback))
+        previous_ids = [link["evidence_ref"].removeprefix("report:") for link in links]
+        prior.append(dict(id=row["id"],text=row["text"],received=received,incident_id="candidate-"+row["id"],
+                          category=d.category,location_id=d.location))
+        gold = row["expected"]
+        category_hits += int(d.category == gold["category"])
+        if d.suggested_department:
+            routed += 1
+            desk_hits += int(d.suggested_department in gold["department_ids"])
+        if gold["emergency_indicators"]:
+            emergencies += 1
+            if d.urgency != "P1":
+                missed.append(row["id"])
+        elif d.urgency == "P1":
+            false_alarms.append(row["id"])
+        group = gold["incident_id"]
+        actual_pairs += sum(bool(group and g==group) for g in by_id.values())
+        matched += sum(bool(group and by_id[i]==group) for i in previous_ids)
+        proposed += len(previous_ids)
+        by_id[row["id"]] = group
+    elapsed.sort()
+    n = len(rows)
+    return dict(cases=n, classification_correct=category_hits,classification_accuracy=round(category_hits/n,4),
+                emergency_cases=emergencies,emergency_recall=round(1-len(missed)/emergencies,4),
+                emergency_false_negatives=missed,emergency_false_positives=false_alarms,route_candidates=routed,
+                correct_candidates=desk_hits,department_precision=round(desk_hits/routed,4) if routed else None,
+                route_abstentions=n-routed, route_coverage=round(routed/n,4),duplicate_pairs=actual_pairs,
+                proposed_pairs=proposed,correct_pairs=matched,incident_link_precision=round(matched/proposed,4) if proposed else None,
+                incident_link_recall=round(matched/actual_pairs,4) if actual_pairs else None,
+                latency_ms_p50=round(elapsed[math.ceil(n*.5)-1],2),latency_ms_p95=round(elapsed[math.ceil(n*.95)-1],2),
+                estimated_api_cost_usd_per_case=None if None in costs else sum(costs)/n,provider_failures=provider_failures)
+
+
+async def benchmark(live):
+    seen = {json.loads(l)["text"].casefold().strip() for l in (DATA/"grievances.jsonl").read_text(encoding="utf8").splitlines()}
+    result = {"engine_files_sha256":{name:hashlib.sha256((ROOT/"server"/name).read_bytes()).hexdigest()
+                                     for name in ("intelligence.py","model.py")}}
+    for name, file in (("regression",DATA/"evaluation.jsonl"),("blind",ROOT/"tests/assessment/blind.jsonl")):
+        rows = [json.loads(l) for l in file.read_text(encoding="utf8").splitlines()]
+        if len({r["id"] for r in rows}) != len(rows) or {r["language"] for r in rows} != {"hi","en","hinglish","awa","bho"}:
+            raise ValueError(f"{name}: repeated identifiers or missing language coverage")
+        for row in rows:
+            text, gold = row["text"].casefold().strip(), row["expected"]
+            if text in seen or not set(gold["department_ids"]) <= set(desks(gold["category"],row["location_id"])):
+                raise ValueError(f"{row['id']}: split overlap or invalid desk annotation")
+            seen.add(text)
+        args = ["node","scripts/evaluate.mjs"] + (["--blind"] if name == "blind" else [])
+        baseline = json.loads(subprocess.check_output(args,cwd=ROOT,encoding="utf8"))
+        baseline["emergency_recall"] = round(1-len(baseline["emergency_false_negatives"])/baseline["emergency_cases"],4)
+        result[name] = {"input_sha256":hashlib.sha256(file.read_bytes()).hexdigest(),"browser":baseline,
+                        "deterministic":await measure(rows,False)}
+        if live and settings()[1]:
+            result[name]["hybrid"] = await measure(rows, True)
+        else:
+            result[name]["hybrid"] = {"status":"not_run","reason":"missing_credentials" if not settings()[1] else "live_not_requested"}
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true",help="Use the configured provider on both synthetic sets")
+    parser.add_argument("--output",type=Path)
+    args = parser.parse_args()
+    load_dotenv(ROOT/".env",override=False)
+    rendered = json.dumps(asyncio.run(benchmark(args.live)),indent=2)
+    if args.output:
+        args.output.write_text(rendered+"\n",encoding="utf8")
+    print(rendered)

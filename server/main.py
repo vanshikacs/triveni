@@ -1,91 +1,72 @@
-"""
-TRIVENI optional extraction backend (FastAPI).
-
-The prototype works fully without this service: the browser runs a deterministic demo
-pipeline. When this service is running AND an OPENAI_API_KEY is set, the frontend sends the
-complaint text here and uses the model's structured extraction (summary, category, urgency,
-reasoning, routing score). Related-report matching always stays in the deterministic pipeline,
-so the model can never invent links between complaints, and it cannot take any action.
-
-Run:  uvicorn server.main:app --port 8000      (from the project root)
-"""
-from __future__ import annotations
-
-import json
+"""TRIVENI intake and structured extraction service. Run uvicorn server.main:app."""
+from contextlib import asynccontextmanager
 import os
+import secrets
 import sqlite3
-from typing import Literal
+from uuid import uuid4
 
-import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ValidationError
-from .datasets import database_path, read_demo
-
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4173").split(",") if o.strip()]
-
-app = FastAPI(title="TRIVENI demo extraction API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["POST", "GET"], allow_headers=["Content-Type"])
-
-Category = Literal["power", "water", "road", "sanitation", "streetlight", "anganwadi", "other"]
-Priority = Literal["P1", "P2", "P3", "P4"]
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from .cases import Intake, connection, initialize, process, receive, request_ref, router
+from .datasets import ROOT, database_path, read_demo
+from .model import settings
+from .operations import router as work_router
+from .governance import router as state_router
+from .limits import IntakeLimits
 
 
-class AnalyzeIn(BaseModel):
-    text: str = Field(min_length=3, max_length=4000)
-    location: str = Field(default="", max_length=300)
+@asynccontextmanager
+async def lifespan(app):
+    initialize()
+    yield
 
 
-class AnalyzeOut(BaseModel):
-    complaint_summary: str = Field(max_length=300)
-    complaint_summary_hi: str = Field(default="", max_length=300)
-    language: Literal["hi", "en"]
-    issue_category: Category
-    urgency: Priority
-    reasoning: list[str] = Field(default_factory=list, max_length=6)
-    routing_confidence: float = Field(ge=0, le=1)
-    human_review_required: bool
+app = FastAPI(title="TRIVENI intake and safety", version="2.0", lifespan=lifespan)
+origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4173")
+app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
+                   allow_methods=["POST","GET"], allow_headers=["Authorization","Content-Type","X-Case-Token"])
+app.add_middleware(IntakeLimits)
+app.include_router(router)
+app.include_router(work_router)
+app.include_router(state_router)
 
 
-SYSTEM = """You structure citizen complaints from Uttar Pradesh for a DEMO prototype.
-Return only JSON matching the schema. Rules:
-- complaint_summary: one plain English sentence. complaint_summary_hi: the same in Hindi.
-- issue_category: one of power, water, road, sanitation, streetlight, anganwadi, other.
-- urgency: P1 for any fire, electrical, injury or child-safety hazard; P2 for an essential
-  service (power, water) down for 2+ days or affecting many households; P3 otherwise; P4 trivial.
-- reasoning: up to 4 short sentences quoting words from the complaint.
-- routing_confidence: your honest 0-1 estimate that issue_category is right. Use < 0.75
-  when the responsible department is genuinely ambiguous.
-- human_review_required: true if confidence < 0.75 or the location is unclear.
-Never invent facts that are not in the complaint."""
-
-SCHEMA = {
-    "name": "triveni_case",
-    "strict": True,
-    "schema": {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["complaint_summary", "complaint_summary_hi", "language", "issue_category", "urgency",
-                     "reasoning", "routing_confidence", "human_review_required"],
-        "properties": {
-            "complaint_summary": {"type": "string"},
-            "complaint_summary_hi": {"type": "string"},
-            "language": {"type": "string", "enum": ["hi", "en"]},
-            "issue_category": {"type": "string", "enum": ["power", "water", "road", "sanitation", "streetlight", "anganwadi", "other"]},
-            "urgency": {"type": "string", "enum": ["P1", "P2", "P3", "P4"]},
-            "reasoning": {"type": "array", "items": {"type": "string"}},
-            "routing_confidence": {"type": "number"},
-            "human_review_required": {"type": "boolean"},
-        },
-    },
-}
+@app.middleware("http")
+async def request_metadata(request:Request,call_next):
+    token=request_ref.set(uuid4().hex)
+    try:
+        response=await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"]="no-store"
+            response.headers["X-Request-ID"]=request_ref.get()
+        response.headers["Referrer-Policy"]="no-referrer"
+        response.headers["X-Content-Type-Options"]="nosniff"
+        return response
+    finally:
+        request_ref.reset(token)
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "llm_configured": bool(OPENAI_API_KEY), "model": OPENAI_MODEL if OPENAI_API_KEY else None}
+    with connection() as db:
+        db.execute("SELECT id FROM triage_cases LIMIT 1").fetchone()
+    _, key, model = settings()
+    return {"ok":True, "llm_configured":bool(key), "model":model if key else None}
+
+
+@app.exception_handler(sqlite3.Error)
+async def storage_failure(request: Request, exc: sqlite3.Error):
+    return JSONResponse({"detail":"Storage unavailable. Retry with the same receipt."},status_code=503)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Pydantic errors can include the full submitted text, upload or credential.
+    return JSONResponse({"detail":"Invalid request. Check the required fields and their lengths."},status_code=422)
 
 
 @app.get("/api/datasets/demo")
@@ -93,29 +74,27 @@ def demo_catalog():
     try:
         return read_demo(database_path())
     except (sqlite3.Error, KeyError) as exc:
-        raise HTTPException(status_code=503, detail="Demo dataset unavailable. Run python -m server.datasets.") from exc
+        raise HTTPException(503, "Demo dataset unavailable. Run python -m server.datasets.") from exc
 
 
-@app.post("/api/analyze", response_model=AnalyzeOut)
+class AnalyzeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid",str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=4000)
+    location: str = Field(default="", max_length=300)
+
+
+@app.post("/api/analyze", deprecated=True)
 async def analyze(body: AnalyzeIn):
-    if not OPENAI_API_KEY:
-        # 503 tells the frontend to use its deterministic demo pipeline.
-        raise HTTPException(status_code=503, detail="LLM not configured; use the demo pipeline.")
-    payload = {
-        "model": OPENAI_MODEL,
-        "temperature": 0,
-        "response_format": {"type": "json_schema", "json_schema": SCHEMA},
-        "messages": [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": f"Location field: {body.location}\nComplaint: {body.text}"},
-        ],
-    }
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            r = await client.post("https://api.openai.com/v1/chat/completions",
-                                  headers={"Authorization": f"Bearer {OPENAI_API_KEY}"}, json=payload)
-        r.raise_for_status()
-        content = r.json()["choices"][0]["message"]["content"]
-        return AnalyzeOut.model_validate(json.loads(content))
-    except (httpx.HTTPError, KeyError, json.JSONDecodeError, ValidationError) as e:
-        raise HTTPException(status_code=502, detail=f"Model call failed or returned invalid output: {type(e).__name__}") from e
+    """Compatibility for one-shot extraction. New callers use the recoverable /cases receipt protocol."""
+    token = secrets.token_urlsafe(32)
+    rid=uuid4()
+    receipt = receive(Intake(request_id=rid, text=body.text, location=body.location), token)
+    case = await process(receipt["id"], token, "")
+    d = case["current"]
+    return {**d, "case_id":case["id"], "receipt":{"request_id":str(rid),"token":token},
+            "engine":case["run_info"], "complaint_summary":d["summary"],
+            "issue_category":d["category"], "human_review_required":case["stage"] != "recommended"}
+
+
+if os.getenv("TRIVENI_SERVE_WEB") == "1":
+    app.mount("/", StaticFiles(directory=ROOT/"dist",html=True),name="web")

@@ -1,0 +1,62 @@
+# TRIVENI operational MVP
+
+## Feature inventory
+
+| Status | Capability | Implementation and limit |
+|---|---|---|
+| Reused | Citizen intake, voice, LGD, taxonomy and provider adapters | The React form and FastAPI intake retain idempotent case IDs. A local official directory supplies 15 LGD entities. Fourteen internal desks use demonstration jurisdiction mappings and first-review targets. The 150 synthetic reports, 30 regression cases and original 20-case holdout remain separate. |
+| Adapted | Emergency coordination from VERA | Its incident intelligence, authority recommendation and timestamped operational timeline informed the P1 brief, priority inbox, staff approval and case-linked updates. Stored indicators and local desk candidates supply the evidence. Citizens can open shared GPS coordinates on demand or read their original landmark. |
+| Adapted | Communication from RELAY | The transcript retains original text, language, a separately attributed interpretation and associated risk updates. Staff can translate the original complaint or a citizen message. Browser dictation uses the available speech service and the citizen can correct its transcript. |
+| Newly implemented | Department work and citizen follow-up | Searchable department-scoped inboxes, case/incident drill-down, assignment, transfer, escalation, clarification, evidence, repair cycles, per-citizen confirmation, reopening and shared completion updates. |
+| Newly implemented | Evidence and receipts | Written field evidence and bounded JPEG/PNG uploads, metadata removal, authenticated viewing, a browser-tab receipt wallet and portable private receipt files. Draft text retention requires opt-in. |
+| Newly implemented | Oversight, recognition and adaptation | Live aggregate metrics, scoped audit search and export, manual interpretation, reviewed awards, consent, versioned routing proposals, activation and retirement. Route changes require a separately approved officer correction, matching jurisdiction, previous category and asset signature. A change can recommend a desk and sends the case to human review. |
+| Simulated for demonstration | 12+1 field exercise and local policies | The seed plays the officer role on 13 existing synthetic reports. It links the reviewed blue-gate pipe reports and retains a separate library incident. The original transformer walkthrough remains explicitly fictional. Points, repair targets and desk mappings are demonstration policies. |
+| Deferred | Official dispatch, government integration, live RTC/video | Official 112, 1076 and Jansunwai remain available. RELAY uses a manual text-and-interpretation channel. An approved brief records an internal decision. Emergency services must be contacted through their official channel. |
+| Deferred | Automated image interpretation, identity federation, large-scale infrastructure | Uploads carry a citizen caption or officer description and are available for human inspection. Staff credentials are local to the deployment. GPS is optional. Unknown districts and wards stay unverified. |
+
+## Upstream inspection
+
+The VERA master commit inspected was `8fcf15627b05e8972918415adeafd0bb2f653db8`. Its TypeScript risk engine builds an intelligence card, its response plan maps categories to authorities, and its React timeline displays operational events. The upstream response-plan service also generates synthetic responders, and the timeline contains default estimates. TRIVENI adapts the workflow using its existing safety engine, verified input references, staff approval and persisted events. [VERA intelligence](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/backend/src/services/riskEngine/incidentIntelligence.ts) · [Response plans](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/backend/src/services/emergency/responsePlanService.ts) · [Timeline](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/frontend/src/components/emergency/IncidentTimelineCard.tsx)
+
+The RELAY main commit inspected was `79e2bda03de9d805c336f75e93d7030af825389a`. Its Next.js agent route returns a connection success message, and its extraction fallback supplies a fixed accident narrative and person count. Its transcript layout distinguishes original text and translation. TRIVENI uses that distinction with a staff-attributed interpretation attached to the exact citizen message. Neither upstream server, database nor authentication system is imported. [RELAY agent route](https://github.com/samyyy25/Relay/blob/79e2bda03de9d805c336f75e93d7030af825389a/src/app/api/agora/agent/route.ts) · [Signal extraction](https://github.com/samyyy25/Relay/blob/79e2bda03de9d805c336f75e93d7030af825389a/src/app/api/extract-signals/route.ts) · [Transcript](https://github.com/samyyy25/Relay/blob/79e2bda03de9d805c336f75e93d7030af825389a/src/components/emergency/ConversationTranscript.tsx)
+
+The current local environment has no configured model or Agora service. The fallback is deterministic triage plus the officer review queue. The interface provides the official emergency and routine grievance access independently of authentication or inference. [UP Police emergency channel](https://uppolice.gov.in/article/en/contact-us) · [UP government grievance channels](https://jalaun.nic.in/hi/service/%E0%A4%9C%E0%A4%A8%E0%A4%B8%E0%A5%81%E0%A4%A8%E0%A4%B5%E0%A4%BE%E0%A4%88/)
+
+## Runtime and persistence
+
+1. The browser creates a random submission key and a separate private ownership token. The server commits the case and its initial incident before inference. A repeated submission key returns the same receipt for its owner. The callback screens for danger, then a bounded backend job runs the configured extraction service.
+2. Structured extraction validates taxonomy, exact evidence quotes and eligible desks. Missing or conflicting evidence leads to review. The API enriches the extraction with asset subtype when supported, clarification, evidence references and authorized incident candidates. Optional `TRIVENI_LLM_REVIEW_MODEL` applies only to a second attempt after invalid provider output. Separate model prices control cost estimates.
+3. Incident candidates must share a verified area, category, 72-hour window, landmark, asset and distinguishing marker. Character-trigram Jaccard similarity ranks eligible evidence. The staff decision creates the link. Separate case ownership protects citizen messages, private photos and individual feedback.
+4. An additive migration creates work assignments, case events, evidence, feedback, recognition and routing versions in the existing database. `triage_cases.incident_id` represents the current link; the append-only audit records changes. Each incident uses an optimistic revision and each repair a numbered cycle. Shared repair events and completion proof are visible across linked cases. Personal evidence and conversations stay with the reporting case.
+5. A repair requires an assigned team and new officer evidence. All linked citizens must confirm a cycle for a verified resolution. Any dispute reopens the incident for review. Staff can transfer responsibility across eligible desks with a reason. Once completion evidence exists, the case association is preserved for appeals.
+6. Recognition requires reviewer approval of useful citizen evidence on a verified civic repair. A case earns at most five demo points. Original emergency assessments are ineligible. Public output aggregates only contributions whose owners consented. The district count retains an unverified bucket where the official hierarchy ends.
+
+The review clock runs from receipt. “Overdue” counts incidents still awaiting a first review past their desk’s demonstration target. A separate routine repair target defaults to 72 elapsed hours and counts repairs only after confirmation. Pending includes every incident awaiting verification. Recurrence means separate incidents sharing a verified area and category. The quality score averages normalized citizen rating, verified-incident share and the share without a dispute, with equal weights. For small counts, inspect the underlying denominators. All metrics reflect records in the selected deployment.
+
+## Verification and known limits
+
+| Assessment | Browser baseline | Deterministic backend |
+|---|---|---|
+| 30 regression cases | 12 correct categories, 1/7 emergencies | 30 correct categories, 7/7 emergencies, 25/25 proposed routes correct, five abstentions |
+| Original 20-case holdout | 6 correct categories, 0/8 emergencies | 20 correct categories, 8/8 emergencies, 18/18 proposed routes correct, two abstentions |
+| Incident linking | No proposed pairs | Three correct proposals on three regression duplicate pairs. The holdout has no positive pair for estimating link precision. |
+
+The rerun uses the existing inputs without fresh blinding. It measures the extractor and candidate retrieval before staff actions. The JSON includes per-run latency, false negatives, coverage, token cost and source hashes. Rule inference incurred zero external inference cost. Missing provider credentials prevented measurement of live LLM accuracy, latency and cost. In the separate 12+1 demonstration, D-006 produced a false flood alert for a report that water failed to reach an upper floor. The seed records an explicit simulated reassessment. A broken pipe beside a school can also produce a category abstention requiring central triage. These examples illustrate limits outside the assessment sets. [MVP evaluation](mvp-evaluation.json) · [Safety evaluation and missed emergencies](phase2.md)
+
+From an activated virtual environment, run the following commands. Browser tests require Playwright and Chromium or an installed browser channel such as Edge (`TRIVENI_TEST_BROWSER=msedge`). The two operational browser tests start real servers against temporary databases. The tests exercise controlled provider failures, scoped access, linked repairs, private evidence, transfer, disagreement, emergency updates, approvals and a subsequent affected routing decision.
+
+```sh
+npm run build
+python -m unittest discover -s tests -v
+python tests/e2e_phase2.py
+python tests/e2e_operations.py
+python -m scripts.evaluate_phase2 --live --output docs/mvp-evaluation.json
+```
+
+## Deployment and growth
+
+Serve the built frontend and API from one HTTPS origin, with a private writable volume for `TRIVENI_DATA_DB`. Use the same path for `python -m server.datasets --db PATH` when customizing the fixture location. Start one Uvicorn worker. The backend owns credentials and serves protected media on authenticated routes. SQLite serializes writes, the audit has update/delete rejection triggers, input size is bounded, and a process-local limiter allows 90 writes per minute per peer. API responses specify private handling through `Cache-Control: no-store`. Receipts grant case access, so exported files belong with their owners. For separated frontend hosting, configure the backend origin allowlist and rebuild with the public API URL.
+
+Use isolated infrastructure, credentials and storage for demonstration and operational deployments. The demo configuration and seed are intended for synthetic data. No real citizen records are needed. Limit the reverse proxy’s request size and timeouts; configure trusted proxy handling according to the deployment. The API performs application-level authorization in SQLite. The local shared central tokens do not identify individual employees. Browser speech recognition availability and privacy depend on the device and provider. Maps open on explicit user action. Staff translation is a manual workflow; open case timelines poll every 20 seconds while visible, and staff can refresh the inbox immediately.
+
+For a pilot, move the same entities into one PostgreSQL database with named staff identities, department row-level security and auditable access to sensitive records. Use a transactional outbox and durable worker queue for retryable inference and communications, separate protected object storage for larger media, and cache versioned directories. Before scaling horizontally, move rate limits to a shared store, monitor queue age and emergency misses, define retention and deletion controls, and test encrypted backups with restore exercises. Government-approved hosting, authorization for external communications, privacy assessment, independent security review and load testing remain prerequisites for a public deployment. The current evidence covers the local MVP.

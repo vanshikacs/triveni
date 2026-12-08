@@ -6,6 +6,11 @@ import { REVIEW_THRESHOLD } from '../lib/pipeline';
 import { Badge, Button, PRIORITY_META, cx, useToast } from '../components/ui';
 import { navigate } from '../App';
 import type { Analysis, Channel, Lang } from '../lib/types';
+import { headersFor, pathFor, request, type Ticket, useReceipt } from '../lib/live';
+import { EvidenceForm } from './CaseHistory';
+import { takeVoiceEntry, useInterface } from '../lib/interface';
+import { errorText, readPhoto } from '../lib/workflow';
+import lgd from '../../data/lgd_up.json';
 
 const T = {
   hi: {
@@ -32,12 +37,32 @@ const STEPS = [
 
 type SR = { lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null };
 
-export default function Report() {
+export default function Report({ walkthrough = false,mode }: { walkthrough?: boolean;mode?:string }) {
   const { submit } = useStore();
   const toast = useToast();
-  const [lang, setLang] = useState<Lang>('hi');
-  const [text, setText] = useState(SAMPLE_COMPLAINTS[0].text);
-  const [location, setLocation] = useState('Sarai Devipur, Haidergarh, Barabanki');
+  const {locale,setLocale}=useInterface();
+  const [localLang,setLocalLang]=useState<Lang>('hi');
+  const lang=walkthrough?localLang:(localStorage.getItem('triveni-interface-language')?locale:'hi');
+  const setLang=walkthrough?setLocalLang:setLocale;
+  const [voiceStatus,setVoiceStatus]=useState('');
+  const [captureName,setCaptureName]=useState('');
+  useEffect(()=>{if(walkthrough||!mode)return;
+    const id=mode==='photo'?'photo-options':mode==='voice'?'voice-report':'complaint';
+    document.getElementById(id)?.focus({preventScroll:true});},[walkthrough,mode]);
+  const live = useReceipt(!walkthrough);
+  const draftKey='triveni-opt-in-draft';
+  const [keepDraft,setKeepDraft]=useState(!walkthrough && !!sessionStorage.getItem(draftKey));
+  const [text, setText] = useState(walkthrough ? SAMPLE_COMPLAINTS[0].text : sessionStorage.getItem(draftKey)||'');
+  const [gpsStatus,setGpsStatus]=useState('');
+  const [attachment,setAttachment]=useState<{file:File;id:string}|null>(null);
+  async function attach(t:Ticket){
+    if(!attachment)return;
+    await request(pathFor(t)+'/evidence',headersFor(t),{upload_id:attachment.id,image:await readPhoto(attachment.file),caption:text.trim().length>=4?text.trim().slice(0,500):'Citizen photo · '+text.trim()});
+    setAttachment(null);
+  }
+  useEffect(()=>{if(walkthrough)return;if(keepDraft && !live.record)sessionStorage.setItem(draftKey,text);else sessionStorage.removeItem(draftKey);},[keepDraft,text,live.record,walkthrough]);
+  const [location, setLocation] = useState(walkthrough ? 'Sarai Devipur, Haidergarh, Barabanki' : '');
+  const [locationId, setLocationId] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [channel, setChannel] = useState<Channel>('text');
   const [phase, setPhase] = useState<'form' | 'processing' | 'done'>('form');
@@ -52,6 +77,12 @@ export default function Report() {
     ?? (window as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
 
   useEffect(() => () => recRef.current?.stop(), []);
+
+  useEffect(()=>{
+    if(walkthrough||mode!=='voice'||live.ticket)return;
+    const id=window.setTimeout(()=>{if(takeVoiceEntry())dictate();},0);
+    return ()=>window.clearTimeout(id);
+  },[mode,walkthrough,live.ticket]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function loadSample(i: number) {
     const s = SAMPLE_COMPLAINTS[i];
@@ -74,7 +105,7 @@ export default function Report() {
   }
 
   function dictate() {
-    if (!SpeechRec) return;
+    if (!SpeechRec) {setVoiceStatus('Voice recognition is unavailable in this browser. Type your report below.');document.getElementById('complaint')?.focus();return;}
     if (listening) { recRef.current?.stop(); return; }
     try {
       const rec = new SpeechRec();
@@ -82,18 +113,22 @@ export default function Report() {
       rec.interimResults = true; rec.continuous = false;
       rec.onresult = (e) => {
         const transcript = Array.from(e.results).map((r) => r[0].transcript).join(' ');
-        setText(transcript); setChannel('voice');
+        setText([text.trim(),transcript].filter(Boolean).join(' ').slice(0,4000)); setChannel('voice');
       };
-      rec.onerror = () => { setListening(false); toast({ tone: 'error', text: 'Microphone unavailable here. Use the sample voice note or type instead.' }); };
-      rec.onend = () => setListening(false);
-      recRef.current = rec; rec.start(); setListening(true);
+      rec.onerror = () => { setListening(false);setVoiceStatus('Microphone access failed. Check your microphone permission or type below.'); toast({ tone: 'error', text: 'Microphone unavailable here. Type your report below.' }); };
+      rec.onend = () => {setListening(false);setVoiceStatus(v=>v.startsWith('Listening')?'Dictation ended. Check the text or type below.':v);};
+      recRef.current = rec; rec.start(); setListening(true);setVoiceStatus('Listening. Speak clearly, then check the transcript.');
     } catch {
-      toast({ tone: 'error', text: 'Browser dictation could not start. Use the sample voice note or type instead.' });
+      toast({ tone: 'error', text: 'Browser dictation could not start. Type your report below.' });
     }
   }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!walkthrough) {
+      if (text.trim()) await live.submit(text.trim(), location.trim(), locationId || null,attachment?attach:undefined);
+      return;
+    }
     if (text.trim().length < 12) { toast({ tone: 'error', text: 'Describe the problem in at least a few words.' }); return; }
     setPhase('processing'); setStep(0);
     const res = await submit({ text: text.trim(), language: lang, locationText: location, channel: photo ? 'photo' : channel, hasPhoto: !!photo });
@@ -121,8 +156,15 @@ export default function Report() {
     }
   };
 
+  const photoOptions=<div id="photo-options" tabIndex={-1} className="capture-box"><label className="block mt-3">Attach a photo · JPEG or PNG up to 2 MiB
+                <input key={live.ticket?.request_id || 'new'} className="field" type="file" accept="image/jpeg,image/png" onChange={e=>{
+                  const file=e.target.files?.[0];if(file&&file.size>2*1024*1024){e.target.value='';setAttachment(null);toast({tone:'error',text:'Choose a photo up to 2 MiB.'});return;}
+                  setAttachment(file?{file,id:crypto.randomUUID()}:null);
+                }}/><small>Describe the photo in your report for staff review.</small></label>
+                <label className="camera-trigger"><ImagePlus size={18}/> {lang==='hi'?'कैमरा खोलें':'Use camera'}<input className="sr-only" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024){setCaptureName('Photo is too large. Choose a smaller photo or continue with text.');return;}setAttachment({file,id:crypto.randomUUID()});setCaptureName(file.name);}}/></label>
+                <small role="status">{captureName||'If camera access is denied, choose a saved photo or continue with text.'}</small></div>;
   return (
-    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 py-8 sm:py-12 grid lg:grid-cols-12 gap-8">
+    <div className="report-page mx-auto max-w-[1280px] px-4 sm:px-6 py-8 grid lg:grid-cols-12 gap-6">
       <form onSubmit={onSubmit} className="lg:col-span-7" aria-label="Complaint form">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -139,15 +181,17 @@ export default function Report() {
           </div>
         </div>
 
-        <fieldset disabled={phase !== 'form'} className="mt-7 space-y-5">
+        <fieldset disabled={phase !== 'form' || (!walkthrough && (live.busy || !!live.record))} className="mt-7 space-y-5">
+          {!walkthrough&&mode==='photo'&&photoOptions}
+          {!walkthrough&&<div className="voice-box"><Button id="voice-report" type="button" variant="primary" aria-pressed={listening} onClick={dictate}>{listening?<Square size={21}/>:<Mic size={22}/>} {listening?'Stop dictation':lang==='hi'?'बोलकर शिकायत लिखें':'Speak to TRIVENI'}</Button><p role="status">{voiceStatus||(lang==='hi'?'बोलें या अपनी समस्या नीचे लिखें।':'Speak or type your report below.')}</p></div>}
           <div>
             <div className="flex items-center justify-between mb-2">
               <label htmlFor="complaint" lang={lang} className="text-[14px] font-medium">{t.complaint}</label>
               <div className="flex items-center gap-1.5">
-                <Button type="button" size="sm" variant="ghost" onClick={playSampleVoice} disabled={voiceSim}>
+                {walkthrough && <Button type="button" size="sm" variant="ghost" onClick={playSampleVoice} disabled={voiceSim}>
                   <Waves className="size-3.5" aria-hidden /> <span lang={lang}>{t.voice}</span>
-                </Button>
-                {SpeechRec && (
+                </Button>}
+                {walkthrough && SpeechRec && (
                   <Button type="button" size="sm" variant={listening ? 'danger' : 'ghost'} onClick={dictate} aria-pressed={listening}>
                     {listening ? <Square className="size-3.5" aria-hidden /> : <Mic className="size-3.5" aria-hidden />}
                     <span lang={lang}>{listening ? 'Stop' : t.dictate}</span>
@@ -155,7 +199,7 @@ export default function Report() {
                 )}
               </div>
             </div>
-            <textarea id="complaint" lang={lang} value={text} onChange={(e) => { setText(e.target.value); setChannel('text'); }} rows={6}
+            <textarea id="complaint" required maxLength={4000} lang={lang} value={text} onChange={(e) => { setText(e.target.value); setChannel('text'); }} rows={6}
               className={cx('field resize-y text-[17px] leading-[1.75] min-h-[168px]', lang === 'hi' && 'hi')} />
             {(voiceSim || channel === 'voice') && (
               <p className="mt-1.5 text-[12.5px] text-saffron flex items-center gap-1.5">
@@ -163,7 +207,7 @@ export default function Report() {
                 {voiceSim ? 'Playing sample voice note. Transcript is pre-written (simulated).' : 'Text came from a voice note. Please check the transcript before submitting.'}
               </p>
             )}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            {walkthrough && <div className="mt-3 flex flex-wrap items-center gap-2">
               <span lang={lang} className="text-[13px] text-muted mr-1">{t.samples}</span>
               {SAMPLE_COMPLAINTS.map((s, i) => (
                 <button key={i} type="button" onClick={() => loadSample(i)}
@@ -171,7 +215,7 @@ export default function Report() {
                   {s.label} <span className="text-faint">{s.lang === 'hi' ? 'हिन्दी' : 'EN'}</span>
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
@@ -179,11 +223,21 @@ export default function Report() {
               <label htmlFor="loc" lang={lang} className="text-[14px] font-medium block mb-2">{t.location}</label>
               <div className="relative">
                 <MapPin className="size-4 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden />
-                <input id="loc" value={location} onChange={(e) => setLocation(e.target.value)} className="field pl-8" />
+                <input id="loc" value={location} maxLength={300} onChange={(e) => setLocation(e.target.value)} className="field pl-8" />
               </div>
-              <p className="mt-1.5 text-[12px] text-faint">Demo places are fictional villages in real districts.</p>
+              {!walkthrough&&<><Button type="button" size="sm" onClick={()=>{
+                if(!navigator.geolocation){setGpsStatus('GPS unavailable. Enter your address or landmark.');return;}
+                setGpsStatus('Waiting for location permission…');
+                navigator.geolocation.getCurrentPosition(p=>{
+                  const radius=Number.isFinite(p.coords.accuracy)?' (reported accuracy ±'+Math.ceil(p.coords.accuracy)+' m)':'';
+                  const coord='GPS '+p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5)+radius;
+                  setLocation(v=>[v.replace(/GPS .*/,'').trim().slice(0,245),coord].filter(Boolean).join(' '));setGpsStatus('Coordinates added. You can edit or remove them before submission.');
+                },()=>setGpsStatus('Location unavailable. Enter your address or landmark.'),{timeout:8000});
+              }}>Use my GPS location</Button><p aria-live="polite">{gpsStatus}</p></>}
+              {!walkthrough&&mode!=='photo'&&photoOptions}
+              {walkthrough && <p className="mt-1.5 text-[12px] text-faint">Demo places are fictional villages in real districts.</p>}
             </div>
-            <div>
+            {walkthrough ? <div>
               <span lang={lang} className="text-[14px] font-medium block mb-2">{t.photo}</span>
               {photo ? (
                 <div className="flex items-center gap-3 border border-line rounded-[6px] p-1.5 bg-surface">
@@ -200,7 +254,12 @@ export default function Report() {
                   }} />
                 </label>
               )}
-            </div>
+            </div> : <div><label htmlFor="lgd-location">Administrative area (optional)</label>
+              <select id="lgd-location" className="field mt-2" value={locationId} onChange={e => setLocationId(e.target.value)}>
+                <option value="">Unknown / outside subset</option>
+                {lgd.entities.filter(p => ['village','district','block','municipal_corporation'].includes(p.kind)).map(p =>
+                  <option key={p.id} value={p.id}>{p.name} · {p.kind.replaceAll('_',' ')} · {p.lgd_code}</option>)}
+              </select></div>}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -208,12 +267,35 @@ export default function Report() {
               {phase === 'processing' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
               <span lang={lang}>{t.submit}</span>
             </Button>
-            <span className="text-[13px] text-faint">Stays in this browser. Not sent to CM Helpline 1076 or any department.</span>
+            <span className="text-[13px] text-faint">{walkthrough ? 'Simulated submission in this browser.' : 'Use synthetic reports in this demo. For emergency assistance, call 112.'}</span>
           </div>
         </fieldset>
       </form>
 
-      <aside className="lg:col-span-5" aria-live="polite">
+      {!walkthrough ? <aside className="lg:col-span-5 panel p-5 space-y-3 self-start" aria-live="polite">
+        <h2 className="font-display font-semibold">{live.record ? 'Complaint received' : 'Complaint receipt'}</h2>
+        {live.record && <><div className="break-all">{live.record.id}</div>
+          <p>{live.record.stage.replaceAll('_',' ')} {live.record.current?.urgency}</p>
+          {(live.record.safety.length > 0 || live.record.current?.urgency === 'P1') &&
+            <p className="text-alarm">Possible immediate danger. <a className="underline" href="tel:112">Call 112 now</a></p>}
+          {live.record.run_info?.fallback && <p>Limited rules fallback · {live.record.run_info.fallback.replaceAll('_',' ')}. {live.record.stage === 'reviewed' ? 'An officer reviewed this case.' : 'An officer can review this case.'}</p>}
+          {live.record.current && <p>{live.record.current.category} · {live.record.current.suggested_department || 'Desk pending human review'}</p>}
+          {live.record.current?.missing_information?.length ? <p>Information needed · {live.record.current.missing_information.join(', ').replaceAll('_',' ')}</p> : null}
+        </>}
+        {live.ticket && live.record && <><p>{live.record.current?.summary}</p>
+          {live.record.current?.clarification_question&&<p>{live.record.current.clarification_question}</p>}
+          <a className="underline" href="#history">My complaints · Timeline and feedback</a>
+          <details><summary>Add evidence or photo</summary><EvidenceForm path={pathFor(live.ticket)} headers={headersFor(live.ticket)} done={async()=>toast({tone:'success',text:'Evidence saved to your case timeline.'})}/></details></>}
+        {!live.record && <><p>After the server saves your report, your case ID appears here. You can then attach a photo or written evidence.</p>
+          <label><input type="checkbox" checked={keepDraft} onChange={e=>setKeepDraft(e.target.checked)}/> Save my unsent text in this tab for recovery</label></>}
+        {live.error && <div role="alert"><strong>{live.record?'Case saved · update interrupted':'Submission unconfirmed'}</strong><p>{live.error}</p><p>Reconnect and retry with this receipt. For routine assistance call <a href="tel:1076">1076</a>.</p></div>}{attachment&&live.ticket&&live.record&&!live.busy&&<Button onClick={()=>void attach(live.ticket!).catch(e=>toast({tone:'error',text:errorText(e)}))}>Retry photo attachment</Button>}
+        {live.busy && <p>{live.record?'Complaint received — processing assessment.':'Saving your report…'}</p>}
+        {live.ticket && <div className="flex flex-wrap gap-2">
+          <Button disabled={live.busy} onClick={live.refresh}>Refresh receipt</Button>
+          {live.record && ['received','processing','fallback_review'].includes(live.record.stage) && <Button disabled={live.busy} onClick={live.retry}>Retry analysis</Button>}
+          {live.record && <Button disabled={live.busy} onClick={() => {live.clear();setText('');setLocation('');setLocationId('');setAttachment(null);setCaptureName('');setGpsStatus('');}}>New report</Button>}
+        </div>}
+      </aside> : <aside className="lg:col-span-5" aria-live="polite">
         <div className="panel p-5 sm:p-6 lg:sticky lg:top-24">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-[16px] font-semibold">{phase === 'form' ? 'What happens next' : phase === 'processing' ? 'Analysing your complaint' : 'Analysis complete'}</h2>
@@ -237,7 +319,7 @@ export default function Report() {
           </ol>
           {phase === 'form' && (
             <p className="mt-5 text-[13px] text-faint border-t hairline pt-4">
-              Each step shows what was found. The demo uses a transparent rule pipeline, not a trained model, unless an LLM backend is configured.
+              The fictional walkthrough uses the original browser rules. Citizen intake uses the backend safety engine.
             </p>
           )}
           {phase === 'done' && result && (
@@ -249,7 +331,7 @@ export default function Report() {
             </div>
           )}
         </div>
-      </aside>
+      </aside>}
     </div>
   );
 }

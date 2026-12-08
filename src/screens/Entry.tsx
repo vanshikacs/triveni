@@ -95,24 +95,24 @@ const STEPS = [
 ];
 
 export default function Entry() {
+  const [hindi,setHindi]=useState(false);
   return (
     <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
       <section className="grid lg:grid-cols-12 gap-10 lg:gap-12 pt-10 sm:pt-16 pb-12">
         <div className="lg:col-span-5 flex flex-col justify-center">
-          <p className="text-[13px] text-muted">Universal intake, triage and routing for citizen complaints in Uttar Pradesh</p>
+          <button className="self-start border border-line rounded px-3 py-1 mb-4" onClick={()=>setHindi(v=>!v)} lang={hindi?'en':'hi'}>{hindi?'English':'हिन्दी'}</button>
+          <p className="text-[13px] text-muted">{hindi?'उत्तर प्रदेश · नागरिक शिकायत सेवा':'Uttar Pradesh · Citizen grievance service'}</p>
           <h1 className="font-display font-semibold text-[32px] sm:text-[38px] leading-[1.18] tracking-[-0.01em] mt-4 text-ink [text-wrap:balance]">
-            Every voice matters. Every incident finds its way.
+            {hindi?'अपनी समस्या दर्ज करें, कार्रवाई की जानकारी पाएं।':'Report a civic issue. Follow it through repair.'}
           </h1>
           <p className="mt-5 text-[16.5px] leading-relaxed text-ink/80 max-w-[34rem]">
-            When forty people report the same broken transformer, a department should see one incident, not forty tickets.
-            TRIVENI reads each complaint, works out what it is, where it is and who should act, and proposes linking reports
-            that describe the same fault. An officer always makes the final call.
+            {hindi?'अपनी भाषा में लिखें या बोलें। अधिकारी सही विभाग और संबंधित शिकायतों की जाँच करेंगे। अपनी रसीद से कार्रवाई देखें और मरम्मत की पुष्टि करें।':'Describe the problem in your own language. An officer reviews the department and any related reports. Use your receipt to follow progress and confirm the repair.'}
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Button variant="primary" size="lg" onClick={() => navigate('/report')}>Report an issue</Button>
-            <Button size="lg" onClick={() => navigate('/command')}>Open command centre</Button>
+            <Button variant="primary" size="lg" onClick={() => navigate('/report')}>{hindi?'शिकायत दर्ज करें':'Report an issue'}</Button>
+            <Button size="lg" onClick={() => navigate('/history')}>{hindi?'मेरी शिकायतें':'My complaints'}</Button>
           </div>
-          <p className="mt-4 text-[13px] text-faint">Runs on simulated data in this browser. Nothing here reaches a real department.</p>
+          <p className="mt-4 text-[13px] text-faint"><a className="underline" href="#desk">Department workspace</a> · <a className="underline" href="#state">State oversight</a> ·  <a href="#walkthroughReport" className="underline">Try the fictional walkthrough</a></p>
         </div>
         <div className="lg:col-span-7">
           <div className="panel p-4 sm:p-6">

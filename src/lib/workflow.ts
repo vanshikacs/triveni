@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react';
+import { request, type LiveCase } from './live';
+
+export type Work = {incident_id:string; status:string; assignee:string|null; revision:number; cycle:number; first_review:number|null};
+type Evidence = {id:string; actor:string; caption:string; photo:number; cycle:number|null};
+export type Detail = {case:LiveCase; case_status:string; original_text:string; location:string; work:Work; evidence:Evidence[];
+  timeline:{id:number; at:number; actor:string; kind:string; note:string; original_language:string; translation:string|null; translation_language:string|null}[];
+  feedback:{incident_id:string;cycle:number; outcome:string; rating:number; note:string}[];
+  recognition:{points:number; public:number}|null};
+export const human = (s:string)=>s.replaceAll('_',' ');
+export const dateTime = (n:number)=>new Date(n*1000).toLocaleString();
+export const errorText = (e:unknown)=>e instanceof Error ? e.message : 'Service unavailable. Please retry.';
+
+export function useTask() {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function run(fn:()=>Promise<void>) {
+    setError(''); setBusy(true);
+    try { await fn(); } catch(e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+  return {busy,error,run};
+}
+
+export function saveFile(name:string,data:unknown) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=document.createElement('a'); link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+export async function readPhoto(file:File){
+  if(file.size>2*1024*1024) throw new Error('Choose a JPEG or PNG up to 2 MiB.');
+  const data=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Cannot read photo.'));reader.readAsDataURL(file);
+  });
+  return data.split(',')[1];
+}
+
+export function useTimelineUpdates(id:string|undefined,headers:Record<string,string>,update:(f:(d:Detail|null)=>Detail|null)=>void) {
+  const auth=headers.Authorization||'',owner=headers['X-Case-Token']||'';
+  useEffect(()=>{
+    if(!id)return;
+    let active=true;
+    const timer=window.setInterval(async()=>{
+      if(document.visibilityState!=='visible')return;
+      const h:Record<string,string>=auth?{Authorization:auth}:{'X-Case-Token':owner};
+      try {
+        const d=await request<Detail>('/cases/'+id+'/timeline',h);
+        if(active)update(old=>{
+          if(!old||old.case.id!==id||d.case.revision<old.case.revision)return old;
+          if(d.case.incident_id!==old.case.incident_id)return d.case.revision>old.case.revision?d:old;
+          return d.work.revision>=old.work.revision&&d.timeline.length>=old.timeline.length&&
+            d.evidence.length>=old.evidence.length?d:old;
+        });
+      } catch { /* The explicit refresh action displays network and authorization errors. */ }
+    },20000);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[id,auth,owner,update]);
+}

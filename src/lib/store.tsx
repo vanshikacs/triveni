@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
-import { analyzeComplaint, validateLlmExtraction } from './pipeline';
+import { analyzeComplaint } from './pipeline';
 import { DEPARTMENTS, buildSeed, deskFor } from './seed';
 import type { Activity, Analysis, Channel, Complaint, DemoState, Incident, IncidentStatus, Lang } from './types';
 
@@ -69,28 +69,6 @@ interface StoreApi {
 
 const Ctx = createContext<StoreApi | null>(null);
 
-const API_BASE = (import.meta.env.VITE_TRIVENI_API as string | undefined)?.replace(/\/$/, '');
-
-async function llmExtract(text: string, locationText: string) {
-  if (!API_BASE) return null;
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 8000);
-  try {
-    const r = await fetch(`${API_BASE}/analyze`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, location: locationText }),
-      signal: ctl.signal,
-    });
-    if (!r.ok) return null;
-    return validateLlmExtraction(await r.json());
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(t);
-  }
-}
-
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, load);
   useEffect(() => save(state), [state]);
@@ -99,17 +77,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const submit = useCallback(async (input: SubmitInput) => {
     const createdAt = now();
     const complaintId = `C-${state.counter + 1}`;
-    let analysis = analyzeComplaint({ text: input.text, locationText: input.locationText, createdAt, id: complaintId }, state);
-    const llm = await llmExtract(input.text, input.locationText);
-    if (llm) {
-      // The model may refine extraction; related-report matching stays deterministic.
-      analysis = { ...analysis, ...Object.fromEntries(Object.entries(llm).filter(([, v]) => v !== undefined)), engine: 'llm' };
-      if (llm.issue_category) {
-        analysis.department_recommendation = DEPARTMENTS[llm.issue_category].name;
-        analysis.routing_desk = deskFor(llm.issue_category, analysis.location.placeId);
-      }
-    }
-    const finalAnalysis = analysis;
+    const finalAnalysis = analyzeComplaint({ text: input.text, locationText: input.locationText, createdAt, id: complaintId }, state);
     mutate((s) => {
       const related = finalAnalysis.potential_related_incidents[0];
       const incNo = 2049 + s.incidents.filter((i) => Number(i.id.slice(4)) >= 2049).length;

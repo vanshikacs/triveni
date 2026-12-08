@@ -1,0 +1,133 @@
+{
+  "engine_files_sha256": {
+    "intelligence.py": "97c071701acc2c7d003c2e753340d1473415c3506bb831246b53d7c9d9f7d113",
+    "model.py": "cbdaf2ade16648d6fa5ce8543add58689a8fc0d79084e0d16f617ffa91558f3d"
+  },
+  "regression": {
+    "input_sha256": "34e5b2253743e05cbf7fb877d33a88ed074319aa59462390f34ee286888fb614",
+    "browser": {
+      "engine": "browser rules",
+      "cases": 30,
+      "classification_correct": 12,
+      "classification_accuracy": 0.4,
+      "route_candidates": 14,
+      "correct_candidates": 9,
+      "department_precision": 0.6429,
+      "route_abstentions": 16,
+      "route_coverage": 0.4667,
+      "duplicate_pairs": 3,
+      "proposed_pairs": 0,
+      "correct_pairs": 0,
+      "incident_link_precision": null,
+      "incident_link_recall": 0,
+      "emergency_cases": 7,
+      "emergency_false_negatives": [
+        "E-005",
+        "E-007",
+        "E-011",
+        "E-015",
+        "E-018",
+        "E-027"
+      ],
+      "emergency_false_positives": [
+        "E-008"
+      ],
+      "latency_ms_p50": 0.26,
+      "latency_ms_p95": 1.71,
+      "estimated_api_cost_usd_per_case": 0,
+      "emergency_recall": 0.1429
+    },
+    "deterministic": {
+      "cases": 30,
+      "classification_correct": 30,
+      "classification_accuracy": 1.0,
+      "emergency_cases": 7,
+      "emergency_recall": 1.0,
+      "emergency_false_negatives": [],
+      "emergency_false_positives": [],
+      "route_candidates": 25,
+      "correct_candidates": 25,
+      "department_precision": 1.0,
+      "route_abstentions": 5,
+      "route_coverage": 0.8333,
+      "duplicate_pairs": 3,
+      "proposed_pairs": 3,
+      "correct_pairs": 3,
+      "incident_link_precision": 1.0,
+      "incident_link_recall": 1.0,
+      "latency_ms_p50": 1.59,
+      "latency_ms_p95": 2.81,
+      "estimated_api_cost_usd_per_case": 0.0,
+      "provider_failures": 0
+    },
+    "hybrid": {
+      "status": "not_run",
+      "reason": "missing_credentials"
+    }
+  },
+  "blind": {
+    "input_sha256": "a63ccc5e9a20ee4aa1ebbc0d98cc4dc3adbc596ab40e6d9bb83506a01b2cae8c",
+    "browser": {
+      "engine": "browser rules",
+      "cases": 20,
+      "classification_correct": 6,
+      "classification_accuracy": 0.3,
+      "route_candidates": 5,
+      "correct_candidates": 5,
+      "department_precision": 1,
+      "route_abstentions": 15,
+      "route_coverage": 0.25,
+      "duplicate_pairs": 0,
+      "proposed_pairs": 0,
+      "correct_pairs": 0,
+      "incident_link_precision": null,
+      "incident_link_recall": null,
+      "emergency_cases": 8,
+      "emergency_false_negatives": [
+        "B-001",
+        "B-002",
+        "B-003",
+        "B-004",
+        "B-005",
+        "B-013",
+        "B-015",
+        "B-017"
+      ],
+      "emergency_false_positives": [
+        "B-006",
+        "B-012"
+      ],
+      "latency_ms_p50": 0.31,
+      "latency_ms_p95": 1.24,
+      "estimated_api_cost_usd_per_case": 0,
+      "emergency_recall": 0.0
+    },
+    "deterministic": {
+      "cases": 20,
+      "classification_correct": 20,
+      "classification_accuracy": 1.0,
+      "emergency_cases": 8,
+      "emergency_recall": 1.0,
+      "emergency_false_negatives": [],
+      "emergency_false_positives": [],
+      "route_candidates": 18,
+      "correct_candidates": 18,
+      "department_precision": 1.0,
+      "route_abstentions": 2,
+      "route_coverage": 0.9,
+      "duplicate_pairs": 0,
+      "proposed_pairs": 0,
+      "correct_pairs": 0,
+      "incident_link_precision": null,
+      "incident_link_recall": null,
+      "latency_ms_p50": 1.56,
+      "latency_ms_p95": 1.91,
+      "estimated_api_cost_usd_per_case": 0.0,
+      "provider_failures": 0
+    },
+    "hybrid": {
+      "status": "not_run",
+      "reason": "missing_credentials"
+    }
+  }
+}

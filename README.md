@@ -1,4 +1,4 @@
-# TRIVENI prototype
+# TRIVENI AI · Team SheCodes
 
 **Every voice matters. Every incident finds its way.**
 
@@ -7,11 +7,41 @@ Idea-stage prototype for the AI Kaushal Hackathon 2026 (use case: *Universal Int
 It demonstrates one idea: **many fragmented citizen complaints → one proposed incident that an officer confirms.**
 
 > **SIMULATED DEMONSTRATION DATA — NOT LIVE GOVERNMENT RECORDS.**
-> Every citizen, village, complaint, incident, coordinate and routing desk is fictional (districts and blocks are real names, used for context only). Nothing is sent to IGRS, CM Helpline 1076 or any department. Officer actions change this browser's demo state only.
+> The sample catalog and walkthrough contain synthetic reports. Citizen submissions and staff decisions in the Phase 2 workflow are persisted in the backend. Department mappings and SLAs are demonstration policies. Only a caller using 112 can initiate an official emergency call through this interface.
 
-## Run it
+## Run the operational MVP
 
-Requires Node 20+.
+The [final QA report](docs/QA_REPORT.md) records the tested build, failure recovery and capacity measurements. The [feature matrix](docs/FEATURE_AUDIT.md), [deployment and rollback guide](docs/DEPLOYMENT.md) and [hackathon demonstration](docs/DEMO_SCRIPT.md) cover release and presentation.
+
+Use an isolated hackathon instance with synthetic reports. The citizen portal, department workspace and state dashboard use the same FastAPI service and persistent SQLite database. On a new checkout, activate a Python 3.11+ virtual environment and run the following from the project root.
+
+```sh
+npm ci
+npm run build
+python -m pip install -r server/requirements.txt
+python scripts/configure_demo.py
+python -m server.datasets
+python -m server.demo
+python -m uvicorn server.main:app --env-file .env --host 127.0.0.1 --port 8000
+```
+
+Open [TRIVENI on localhost](http://localhost:8000/). The setup creates private credentials in the ignored server `.env`. The water team token in `TRIVENI_DESK_ACCOUNTS` opens its department inbox. `TRIVENI_OFFICER_TOKEN` opens central triage and `TRIVENI_REVIEWER_TOKEN` opens state oversight. Copy the appropriate token into the corresponding staff sign-in field. Staff tokens stay in page memory and are cleared on sign-out.
+
+| Experience | What to try |
+|---|---|
+| Citizen reporting · `#report` | Hindi or English UI, text or dictation, consent-based GPS, optional photo and a private receipt |
+| My complaints · `#history` | Save or import a private receipt, see messages, review completion evidence, confirm, dispute and control recognition consent |
+| Department · `#desk` | Search scoped incidents, assign responsibility, transfer, request clarification, interpret, submit evidence and coordinate repair |
+| Central review · `#command` | Compare original and corrected recommendations, confirm or reject a link, retry inference and approve reviewed examples |
+| State oversight · `#state` | Inspect database counts, review performance, search/export audit events and administer versioned routing changes |
+
+Set `OPENAI_API_KEY` for the default provider or configure an alternative server-side provider in `.env.example`. Without credentials each durable receipt shows limited rules fallback and goes to review. The synthetic 12+1 seed reuses the existing corpus. Running it again preserves completed work. Existing operational deployments apply the additive schema at startup.
+
+Use the [four-minute demo](DEMO_SCRIPT.md), [feature inventory, upstream review and deployment notes](docs/operations.md), [measured MVP evaluation](docs/mvp-evaluation.json) and [case-by-case safety audit](docs/phase2.md).
+
+## Frontend development and fictional walkthrough
+
+The frontend uses Node 20+. Phase 2 intake requires Python 3.11+ and FastAPI. The dataset catalog and fictional walkthrough also work on a static host.
 
 ```bash
 npm install
@@ -25,36 +55,87 @@ npm run build
 npm run preview      # http://localhost:4173
 ```
 
-### Optional LLM backend
+### Reference and grievance datasets
 
-The app is complete without a backend. To let a model do the extraction:
+Open **Sample cases** (`#samples`) to browse 150 synthetic reports, inspect expected routes, and follow duplicate incidents and officer corrections. The static site loads the sample files on demand. When `VITE_TRIVENI_API` is set, this screen reads the seeded database through `GET /api/datasets/demo`.
+
+| File | Contents |
+|---|---|
+| [LGD subset](data/lgd_up.json) | 15 official entries for Uttar Pradesh, its demo districts, and selected blocks, subdistrict, local bodies and villages. Each entry points to the source URL, request parameters and selected government fields. |
+| [Department directory](data/department_directory.json) | 14 internal routing desks across 13 categories, supported LGD jurisdictions, escalation roles and assumed first-review SLAs. |
+| [Demo grievances](data/grievances.jsonl) | 30 original reports each in Hindi, Hinglish, English, Awadhi and Bhojpuri. The reports use invented events, landmarks and times. There are no citizen names, contact details, GPS points or attachments. |
+| [Held-out evaluation](data/evaluation.jsonl) | 30 additional reports, six per language, with independent incident IDs. Only the offline evaluation tools and seed database consume this split. |
+
+The LGD snapshot was retrieved on **8 December 2026**. Its village records retain both the revenue subdistrict and block/panchayat relationships. The two fictional Lucknow ward labels from the walkthrough have null LGD codes and require verification. The dialect labels are author-assigned and await independent linguistic review. [Official Local Government Directory](https://lgdirectory.gov.in/)
+
+From the repository root, the offline seed requires only Python 3.9+ and its built-in SQLite library.
 
 ```bash
-pip install -r server/requirements.txt
-cp .env.example .env          # set OPENAI_API_KEY in your shell or .env loader
-OPENAI_API_KEY=sk-... uvicorn server.main:app --port 8000
-VITE_TRIVENI_API=/api npm run dev
+python -m server.datasets --check
+python -m server.datasets
+python -m unittest discover -s tests -p test_datasets.py
 ```
 
-- Without a key, `/api/analyze` returns 503 and the browser uses the demo pipeline.
-- Model output is schema-validated twice (server Pydantic + client check). Invalid output falls back to the demo pipeline.
-- The model only refines summary, category, urgency, reasoning and routing score. **Related-report matching stays deterministic**, so a model can never invent a link between complaints, and it can never take an action.
-- The key lives only on the server. Never put it in a `VITE_` variable.
+The default database is `server/triveni-fixtures.sqlite3`. For a different location, set `TRIVENI_DATA_DB` in both the seed process and the backend. The seed also accepts `--db PATH`. Reruns replace only the fixture tables inside a single transaction. To review a fresh source snapshot separately, use `python scripts/refresh_lgd.py --output lgd-candidate.json`. Routine seeding and deployment use the checked-in snapshot offline.
+
+Each JSONL line contains report inputs, an `expected` annotation and an ordered list of synthetic `scenario_events`. A shared `incident_id` identifies a duplicate group. `distinct_from` records a similar but separate incident. Empty department candidates mean abstention. The emergency label and the clarification question are independent, so a report with a missing location can still need immediate human review. Event sequences preserve the original suggestion, the correction and its reason.
+
+| Cases | What to inspect |
+|---|---|
+| D-001 through D-013 | Twelve reports about one main at the blue gate. D-013 concerns the library branch and has a separate incident. |
+| D-027 and D-059 | A provider timeout and malformed output after complaint persistence, followed by manual review. |
+| D-095 and E-006 | An incorrect electricity routing decision and an officer transfer to the public lighting desk. |
+| D-051 and D-124 | A reopened road repair and citizen confirmation of a successful lighting repair. |
+| E-008 and E-018 | A routine fire drill with corrected urgency and a breathing emergency with a missing location. |
+
+### Phase 2 intake and safety
+
+The built site can run on one origin with the API. The runtime tables initialize in the existing SQLite database on startup. Existing datasets do not need rebuilding.
+
+```bash
+npm run build
+python -m pip install -r server/requirements.txt
+# On a new checkout, copy .env.example to .env. Configure two distinct random staff tokens.
+# Set TRIVENI_SERVE_WEB=1 in .env for single-origin hosting.
+python -m uvicorn server.main:app --env-file .env --host 127.0.0.1 --port 8000
+```
+
+Open **http://127.0.0.1:8000/#report** for intake and **http://127.0.0.1:8000/#command** for staff review. For Vite development, start the same backend and run `npm run dev`. The local environment prepared for this workspace has separate generated `TRIVENI_OFFICER_TOKEN` and `TRIVENI_REVIEWER_TOKEN` values in the ignored `.env`. On a new deployment, generate each value independently with `python -c "import secrets; print(secrets.token_urlsafe(36))"`.
+
+Set `OPENAI_API_KEY` in the server environment for default model extraction. Without credentials every report still receives a durable ID, a safety screen and labelled fallback in the review queue. The implementation also supports other OpenAI-compatible endpoints and native Anthropic Messages. [Provider settings, workflow, audit and evaluation](docs/phase2.md)
+
+### Reproduce the tests and benchmark
+
+```bash
+python -m unittest discover -s tests -p "test_*.py"
+python -m scripts.evaluate_phase2
+python -m scripts.evaluate_phase2 --live
+npm run build
+python -m pip install playwright
+python -m playwright install chromium
+python tests/e2e_phase2.py
+```
+
+The browser test starts a real temporary server with a private SQLite database and separate random staff credentials. Set `TRIVENI_TEST_BROWSER=msedge` to use an installed Edge browser. The live benchmark reads the server's model settings and submits only the two synthetic assessment sets. The checked-in run measured 7/7 regression and 8/8 blind emergencies with the backend rules. Live inference was unmeasured because credentials were absent. [Measured results and fingerprints](docs/phase2-results.json)
 
 ## Screenshots
 
 `docs/screenshots/`: overview, report analysis, incident fusion, officer approval, command centre (taken from the tested production build).
 
-## The four screens
+## Application screens
 
 | Route | Screen | What it proves |
 |---|---|---|
 | `#home` | Product entry | The idea in one visual: 7 reports from 3 villages converge into one proposed incident; a nearby unrelated report stays apart |
-| `#report` | Citizen reporting | Hindi/English UI, preloaded Hindi transformer complaint, sample complaints, location, optional photo, sample voice note and (in Chrome) live dictation; a five-step analysis that shows what each step found |
+| `#samples` | Sample cases | Filter the synthetic corpus by language or scenario and inspect its LGD source, expected routing, incident group and case history |
+| `#report` | Citizen intake | Persisted case receipt, immediate safety screen, backend analysis, same-case retry and 112 access |
+| `#command` | Officer review | Durable queue, original and corrected decisions, department inboxes, audit and separately approved examples |
+| `#desk`, `#history`, `#state` | Persisted workflows | Operational department work, citizen feedback and state oversight described above |
+| `#walkthroughReport` | Fictional reporting walkthrough | Hindi/English UI, preloaded Hindi transformer complaint, sample complaints, location, optional photo, sample voice note and (in Chrome) live dictation; a five-step analysis that shows what each step found |
 | `#intelligence-<caseId>` | Case intelligence + **Incident Fusion** | Structured case, highlighted evidence words, routing score against a review threshold, reasons, alternatives; reports threaded into one proposed incident with an evidence panel and "considered but not linked" reports |
-| `#command`, `#command-<incidentId>` | Officer command centre | KPIs, searchable/filterable incident table (Hindi search works), location panel, review queue, activity log, incident drawer: inspect, approve/reject merge, split, change department, approve routing, set status, add notes |
+| `#walkthroughCommand`, `#command-<incidentId>` | Officer command centre | KPIs, searchable/filterable incident table (Hindi search works), location panel, review queue, activity log, incident drawer: inspect, approve/reject merge, split, change department, approve routing, set status, add notes |
 
-## Working features (tested end to end)
+## Original walkthrough features
 
 - Complaint submission and analysis in Hindi and English, with the five processing steps showing real results
 - Preloaded Hindi transformer complaint and four sample complaints
@@ -67,7 +148,7 @@ VITE_TRIVENI_API=/api npm run dev
 - State saved in `localStorage` and survives refresh; **Reset demo** restores the seed
 - Responsive from 390 px phones to wide desktops; keyboard navigation (table rows, dialogs, Escape to close); visible focus; reduced-motion respected
 
-## Simulated or not built
+## Original walkthrough scope
 
 | Item | Status |
 |---|---|
@@ -79,7 +160,7 @@ VITE_TRIVENI_API=/api npm run dev
 | Photo | Attached and shown as evidence; image understanding is not active |
 | Location panel | Schematic placement from invented, approximate coordinates; no tile map or geocoding |
 | Resolution-time estimates, spike detection, weekly brief | In the proposal; not in this prototype |
-| Government integration, authentication, notifications | Not built, by design |
+| Government dispatch and notifications | Simulated. The separate server workflow protects officer actions with staff credentials. |
 
 ## Tested demo workflow
 
@@ -87,11 +168,11 @@ VITE_TRIVENI_API=/api npm run dev
 
 ## Deploying
 
-It is a static site. Any of these work:
+For the catalog and fictional walkthrough, static hosting is sufficient. For citizen intake and the staff queue, deploy the backend as well.
 
 - **Netlify / Vercel / Cloudflare Pages:** build command `npm run build`, output directory `dist`.
 - **GitHub Pages:** `npm run build`, then publish `dist/` (paths are relative, so a sub-path works).
-- Backend (optional): any Python host, for example Render or Railway, running `uvicorn server.main:app --host 0.0.0.0 --port $PORT` with `OPENAI_API_KEY` and `ALLOWED_ORIGINS` set. Rebuild the frontend with `VITE_TRIVENI_API=https://<backend>/api`.
+- Backend: run FastAPI with a persistent volume for `TRIVENI_DATA_DB`, HTTPS and private staff credentials. For split hosting, set `ALLOWED_ORIGINS` to the frontend origin and rebuild Vite with `VITE_TRIVENI_API=https://<backend>/api`.
 
 ## Project structure
 
@@ -101,10 +182,33 @@ src/
   lib/seed.ts         simulated dataset (19 complaints, 8 incidents) and gazetteer
   lib/pipeline.ts     deterministic demo pipeline: language, concepts, urgency, location, routing, related reports, evidence
   lib/fusion.ts       recomputes fusion evidence for an incident
-  lib/store.tsx       state, persistence, officer actions, optional LLM call
+  lib/store.tsx       fictional walkthrough state and officer actions
   components/         UI kit, FusionBoard, LocalityPanel
   screens/            Entry, Report, Intelligence, Command
-server/main.py        optional FastAPI extraction service
+server/main.py        FastAPI service and optional single-origin static host
+server/cases.py       durable intake, staff review, corrections and audit
+server/intelligence.py multilingual rules, directory retrieval and incident candidates
+server/model.py       validated provider adapters
 ```
 
-Design: Martel (display) and Mukta (text), both with full Devanagari support; warm ivory surfaces, ink text, midnight indigo, restrained saffron. The mark is three streams meeting at one point: the confluence that gives TRIVENI its name.
+Design: Martel (display) and Mukta (text), both with full Devanagari support; warm ivory surfaces, ink text, deep teal, restrained saffron. The mark is three streams meeting at one point: the confluence that gives TRIVENI its name.
+
+## Citizen app and command center
+
+The home screen opens the microphone, text entry or photo reporting. On phones the bottom bar links to Home, Report, Track, Samman and Profile. The Profile screen includes Android installation guidance. Use HTTPS on a device or localhost for service workers, GPS and microphone permissions.
+
+Staff sign in once per page session. The sidebar uses the role returned by the API. The department workspace connects the priority queue, incident intelligence and action center. Map View opens the selected case’s citizen-shared coordinates on request. Cases without GPS show their stored jurisdiction and a regional overview. Audit Logs, Live Updates and Reports use the authorized server scope.
+
+The production build generates a service worker with an exact list of public static assets. Offline navigation opens a recovery page with a private, opt-in text draft and official assistance links. API calls, authenticated media and submitted reports use the network. Uploads and submissions need a server acknowledgment. The synthetic data and classification engine are unchanged by this interface update.
+
+Run the responsive browser check with an activated virtual environment and a built frontend. Set `TRIVENI_TEST_BROWSER=msedge` to use an installed Edge browser.
+
+```sh
+python tests/e2e_responsive.py
+python tests/e2e_operations.py
+python tests/e2e_phase2.py
+```
+
+The shell adapts VERA’s command navigation, priority badges, light palette and map interaction to TRIVENI’s existing React components. [Reference command center](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/frontend/src/components/admin/CommandCenter.tsx) · [Reference styles](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/frontend/src/index.css)
+
+Home photograph by Iamaritraghosh, resized to WebP and displayed cropped and tinted. The image adaptation retains CC BY-SA 4.0. [Original photograph](https://commons.wikimedia.org/wiki/File:Rumi_Darwaza_in_Lucknow.jpg) · [License](https://creativecommons.org/licenses/by-sa/4.0/)

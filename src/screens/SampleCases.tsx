@@ -13,7 +13,6 @@ export default function SampleCases() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setError(false);
     loadCatalog(controller.signal).then(data => {
       if (!controller.signal.aborted) setCatalog(data);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
@@ -36,21 +35,21 @@ export default function SampleCases() {
 
   return <div className="mx-auto max-w-[1100px] px-4 sm:px-6 py-8">
     <h1 className="font-display text-[28px] font-semibold">Sample cases</h1>
-    {error ? <p role="alert">The sample catalog could not be loaded. <button className="underline" onClick={() => retry(n => n + 1)}>Retry</button></p>
+    {error ? <p role="alert">The sample catalog could not be loaded. <button className="underline" onClick={() => { setError(false); retry(n => n + 1); }}>Retry</button></p>
       : !catalog ? <p role="status">Loading sample cases…</p>
       : <>
         <p className="mt-1 text-muted">{catalog.reports.length} synthetic reports with expected routing and simulated case histories.</p>
         <div className="grid sm:grid-cols-[12rem_1fr] gap-4 my-5">
-          <label>Language<select className="field mt-1" value={language} onChange={e => setLanguage(e.target.value)}>
+          <div><label htmlFor="sample-language">Language</label><select id="sample-language" className="field mt-1" value={language} onChange={e => setLanguage(e.target.value)}>
             <option value="">All languages</option>{Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-          </select></label>
+          </select></div>
           <label>Search samples<input type="search" className="field mt-1" value={query} onChange={e => setQuery(e.target.value)}
             placeholder="Case ID, incident, issue or event" /></label>
         </div>
         {row && gold ? <section className="panel p-5 space-y-4">
-          <label className="block">Report ({rows!.length} matching)<select className="field mt-1" value={row.id} onChange={e => setSelected(e.target.value)}>
+          <div><label htmlFor="sample-report">Report ({rows!.length} matching)</label><select id="sample-report" className="field mt-1" value={row.id} onChange={e => setSelected(e.target.value)}>
             {rows!.map(r => <option key={r.id} value={r.id}>{r.id} · {languages[r.language]} · {r.text.slice(0, 65)}</option>)}
-          </select></label>
+          </select></div>
           <blockquote className="border-l-2 border-indigo pl-4 text-lg" lang={row.language === 'hinglish' ? 'hi-Latn' : row.language}>{row.text}</blockquote>
           <dl className="grid sm:grid-cols-2 gap-4 text-sm">
             <div><dt className="text-muted">Reported area</dt><dd>{place ? <>{place.name} · {words(place.kind)} · LGD {place.lgd_code}</> : 'Location missing'}</dd></div>

@@ -1,0 +1,503 @@
+"""Durable case intake, review queue and append-only decision history in the existing SQLite store."""
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
+from hashlib import sha256
+import hmac
+import json
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from .datasets import database_path
+from .intelligence import Category, Urgency, VERSION, desks, deterministic, features, incident_candidates, locations, resolve, safety, ASSETS
+from .model import Run, assess
+
+request_ref = ContextVar("triveni_request_ref",default=None)
+router = APIRouter(prefix="/api")
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS triage_incidents(id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS triage_cases(
+ id TEXT PRIMARY KEY, receipt TEXT NOT NULL UNIQUE, owner_hash TEXT NOT NULL, text TEXT NOT NULL,
+ location_id TEXT, location_label TEXT NOT NULL, received REAL NOT NULL, stage TEXT NOT NULL,
+ safety TEXT NOT NULL, incident_id TEXT NOT NULL REFERENCES triage_incidents(id), original TEXT, current TEXT,
+ run_info TEXT, candidates TEXT NOT NULL DEFAULT '[]', revision INTEGER NOT NULL DEFAULT 0,
+ lease TEXT, lease_until REAL, reviewed INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS triage_location_time ON triage_cases(location_id,received);
+CREATE TABLE IF NOT EXISTS triage_log(
+ seq INTEGER PRIMARY KEY, case_id TEXT NOT NULL REFERENCES triage_cases(id), at REAL NOT NULL,
+ actor TEXT NOT NULL, action TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS triage_log_by_case ON triage_log(case_id,seq);
+CREATE TRIGGER IF NOT EXISTS triage_log_immutable_update BEFORE UPDATE ON triage_log
+ BEGIN SELECT RAISE(ABORT,'immutable audit'); END;
+CREATE TRIGGER IF NOT EXISTS triage_log_immutable_delete BEFORE DELETE ON triage_log
+ BEGIN SELECT RAISE(ABORT,'immutable audit'); END;
+CREATE TABLE IF NOT EXISTS triage_examples(
+ decision_seq INTEGER PRIMARY KEY REFERENCES triage_log(seq), approved_at REAL NOT NULL, value TEXT NOT NULL);
+"""
+
+
+@contextmanager
+def connection(write=False):
+    db = sqlite3.connect(database_path(), timeout=8)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        yield db
+        db.commit()
+    finally:
+        db.close()
+
+
+def initialize():
+    path = database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    accounts=json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}")
+    from .intelligence import directory
+    valid={d["id"] for d in directory()["departments"]}
+    seen={os.getenv("TRIVENI_OFFICER_TOKEN"),os.getenv("TRIVENI_REVIEWER_TOKEN")}
+    for alias,account in accounts.items():
+        token=account.get("token","")
+        areas=account.get("location_ids")
+        if areas is not None and (not isinstance(areas,list) or not areas or any(not isinstance(i,str) or i not in locations() for i in areas)):
+            raise ValueError("Desk location_ids must contain verified LGD identifiers.")
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,45}",alias) or account.get("department") not in valid
+                or len(token)<24 or token in seen):
+            raise ValueError("Configure distinct private tokens, valid aliases and directory desks in TRIVENI_DESK_ACCOUNTS.")
+        seen.add(token)
+    with closing(sqlite3.connect(path,timeout=8)) as setup:
+        setup.execute("PRAGMA journal_mode=WAL")
+    with connection() as db:
+        db.executescript(SCHEMA)
+        db.executescript((Path(__file__).parent/"migrations/003_operations.sql").read_text(encoding="utf8"))
+
+
+def dump(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def link_candidates(db,row,category):
+    # A later caption can distinguish two assets. Use observation times for the incident window.
+    reports=db.execute("""SELECT id,incident_id,text,location_id,received,json_extract(current,'$.category') AS category
+        FROM triage_cases WHERE location_id=? AND received BETWEEN ? AND ? AND incident_id!=?
+        AND json_extract(current,'$.category')=? ORDER BY received DESC LIMIT 250""",
+        (row["location_id"],row["received"]-72*3600,row["received"]+72*3600,row["incident_id"],category)).fetchall()
+    ids=[row["id"]]+[r["id"] for r in reports]
+    captions={cid:[] for cid in ids}
+    placeholders=",".join("?" for _ in ids)
+    for caption in db.execute(f"SELECT case_id,id,caption FROM case_evidence WHERE case_id IN ({placeholders}) AND actor='citizen' ORDER BY at",ids):
+        captions[caption["case_id"]].append(caption)
+    def with_captions(r):
+        items=captions[r["id"]]
+        return {**dict(r),"text":" ".join([r["text"]]+[c["caption"] for c in items]),"captions":[c["id"] for c in items]}
+    current=with_captions(row)
+    peers=[with_captions(r) for r in reports]
+    matches=incident_candidates(current["text"],category,row["location_id"],row["received"],peers)
+    sources={"report:"+r["id"]:r["captions"] for r in peers}
+    for match in matches:
+        match["evidence_refs"]=["report:"+row["id"],match["evidence_ref"],*current["captions"],*sources[match["evidence_ref"]]]
+    return matches
+
+
+def audit(db, cid, action, actor, **fields):
+    fields.setdefault("evidence_refs", ["report:"+cid])
+    fields.setdefault("entity_type", "case")
+    fields.setdefault("entity_id", cid)
+    fields.setdefault("correlation_id", request_ref.get() or uuid4().hex)
+    fields.setdefault("source", "citizen-reported" if actor=="citizen" else
+                      "rules" if actor=="rules" else "AI-inferred" if actor=="engine" and not fields.get("fallback") else
+                      "system" if actor in {"engine","system"} else "officer-verified")
+    fields.setdefault("role", "department" if actor.startswith("desk/") else actor)
+    fields.setdefault("previous", None)
+    fields.setdefault("decision", None)
+    db.execute("INSERT INTO triage_log(case_id,at,actor,action,payload) VALUES(?,?,?,?,?)",
+               (cid, time.time(), actor, action, dump(fields)))
+
+
+def row_for(db, cid):
+    row = db.execute("SELECT * FROM triage_cases WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Case unavailable.")
+    return row
+
+
+def digest(token):
+    return sha256(token.encode()).hexdigest()
+
+
+def owner(row, token):
+    if not token or not hmac.compare_digest(row["owner_hash"], digest(token)):
+        raise HTTPException(404, "Case unavailable.")
+
+
+def staff(header, *, reviewer=False):
+    officer = os.getenv("TRIVENI_OFFICER_TOKEN", "")
+    admin = os.getenv("TRIVENI_REVIEWER_TOKEN", "")
+    supplied = (header or "").removeprefix("Bearer ")
+    if header and header.startswith("Bearer "):
+        if len(admin) >= 24 and admin != officer and hmac.compare_digest(digest(admin), digest(supplied)):
+            return "reviewer"
+        if not reviewer and len(officer) >= 24 and hmac.compare_digest(digest(officer), digest(supplied)):
+            return "officer"
+        if not reviewer:
+            accounts = json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}")
+            for alias, account in accounts.items():
+                secret = account["token"]
+                if len(secret) >= 24 and hmac.compare_digest(digest(secret), digest(supplied)):
+                    return "desk/"+account["department"]+"/"+alias
+    raise HTTPException(403, "Authorized staff credential required.")
+
+
+@router.get("/officer/session")
+def session(authorization: str = Header(default="")):
+    actor=staff(authorization)
+    parts=actor.split("/")
+    return {"role":parts[0],"department":parts[1] if len(parts)>1 else None,
+            "identity":parts[-1]}
+
+
+def allowed(actor, row):
+    if not actor.startswith("desk/"):
+        return True
+    areas=desk_areas(actor)
+    return (json.loads(row["current"] or "{}").get("suggested_department") == actor.split("/")[1]
+            and (areas is None or row["location_id"] in areas))
+
+
+def desk_areas(actor):
+    if actor.startswith("desk/"):
+        return json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}")[actor.split("/")[2]].get("location_ids")
+
+
+def scoped(actor, row):
+    if not allowed(actor, row):
+        raise HTTPException(404, "Case unavailable.")
+    return row
+
+
+def present(row, *, internal=False):
+    data = {k: row[k] for k in ("id", "received", "stage", "location_id", "incident_id", "revision")}
+    for k in ("safety", "current", "original", "run_info", "candidates"):
+        if internal or k not in {"original", "candidates"}:
+            data[k] = json.loads(row[k]) if row[k] else None
+    if internal:
+        data.update(text=row["text"], location_label=row["location_label"])
+    if data.get("current"):
+        d = data["current"]
+        assets = features(row["text"],ASSETS) - {"gate"}
+        d["subcategory"] = next(iter(assets)) if len(assets)==1 else None
+        d["potential_incident_ids"] = [c["incident_id"] for c in json.loads(row["candidates"])] if internal else []
+        d["evidence_refs"] = ["report:"+row["id"]]
+        d["clarification_question"] = ("Which village, ward or nearby landmark is affected?" if not row["location_id"]
+                                      else "What happened and which asset is affected?" if d.get("missing_information") or d.get("uncertainty") else None)
+    return data
+
+
+class Intake(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_id: UUID
+    text: str = Field(min_length=1, max_length=4000)
+    location_id: str | None = Field(default=None, max_length=90)
+    location: str = Field(default="", max_length=300)
+
+
+class Correction(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    revision: int = Field(ge=0)
+    category: Category
+    urgency: Urgency
+    department: str | None
+    location_id: str | None = Field(default=None, max_length=90)
+    incident_id: str | None = Field(default=None, max_length=90)
+    reason: str = Field(min_length=5, max_length=240)
+    danger_reassessed: bool = False
+    link_action: Literal["review","reject","separate"] = "review"
+
+
+def receive(body: Intake, x_case_token: str):
+    if body.location_id is not None and body.location_id not in locations():
+        raise HTTPException(422, "Unknown LGD location.")
+    loc = resolve(body.location_id, body.location)
+    with connection(True) as db:
+        existing = db.execute("SELECT * FROM triage_cases WHERE receipt=?", (str(body.request_id),)).fetchone()
+        if existing:
+            owner(existing, x_case_token)
+            intake_event = db.execute("SELECT payload FROM triage_log WHERE case_id=? AND action='received' ORDER BY seq LIMIT 1",
+                                      (existing["id"],)).fetchone()
+            initial_loc = json.loads(intake_event["payload"]).get("location_id", existing["location_id"])
+            if (existing["text"], initial_loc, existing["location_label"]) != (body.text, loc, body.location):
+                raise HTTPException(409, "This submission key already belongs to another report.")
+            cid = existing["id"]
+        else:
+            cid = "TC-"+body.request_id.hex
+            incident = "TI-"+cid[3:]
+            db.execute("INSERT INTO triage_incidents VALUES(?)", (incident,))
+            db.execute("""INSERT INTO triage_cases(id,receipt,owner_hash,text,location_id,location_label,received,
+                       stage,safety,incident_id) VALUES(?,?,?,?,?,?,?,'received','[]',?)""",
+                       (cid,str(body.request_id),digest(x_case_token),body.text,loc,body.location,time.time(),incident))
+            audit(db, cid, "received", "citizen",location_id=loc,decision={"stage":"received","incident_id":incident},
+                  reason="Citizen submitted a new report.")
+    # Receipt is durable before triage. Even a process crash here leaves a retriable case.
+    with connection(True) as db:
+        if db.execute("SELECT 1 FROM triage_log WHERE case_id=? AND action='safety_screened'", (cid,)).fetchone():
+            return present(row_for(db,cid))
+        findings, flags = safety(body.text)
+        indicators = [item[0] for item in findings]
+        db.execute("UPDATE triage_cases SET safety=? WHERE id=?", (dump(indicators), cid))
+        audit(db, cid, "safety_screened", "rules", rule_version=VERSION, indicators=indicators,
+              uncertainty=flags, urgency="P1" if indicators else None,decision={"indicators":indicators},
+              reason="Screened original report for immediate danger.")
+        return present(row_for(db, cid))
+
+
+@router.post("/cases")
+def intake(body: Intake, tasks: BackgroundTasks, x_case_token: str = Header(min_length=32,max_length=160)):
+    receipt = receive(body,x_case_token)
+    if receipt["stage"] == "received":
+        tasks.add_task(start_received,receipt["id"],x_case_token)
+    return receipt
+
+
+async def start_received(cid, token):
+    try:
+        await process(cid,token,"",only_received=True)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+
+
+@router.get("/cases/{cid}")
+def get_case(cid: str, x_case_token: str = Header(default="")):
+    with connection() as db:
+        row = row_for(db, cid)
+        owner(row, x_case_token)
+        return present(row)
+
+
+@router.post("/cases/{cid}/process")
+async def process(cid: str, x_case_token: str = Header(default=""), authorization: str = Header(default=""), *, only_received: bool = False):
+    with connection(True) as db:
+        row = row_for(db, cid)
+        if authorization:
+            scoped(staff(authorization), row)
+        else:
+            owner(row, x_case_token)
+        if only_received and row["stage"] != "received":
+            return present(row)
+        if row["stage"] in {"reviewed", "recommended", "urgent_review", "manual_review"} and row["current"]:
+            return present(row)
+        if row["lease"] and row["lease_until"] > time.time():
+            raise HTTPException(409, "Analysis in progress. Refresh this receipt.")
+        lease = uuid4().hex
+        db.execute("UPDATE triage_cases SET lease=?, lease_until=?,stage='processing' WHERE id=?",
+                   (lease, time.time()+45, cid))
+        audit(db, cid, "analysis_started", "system", rule_version=VERSION,previous=row["stage"],decision="processing",
+              reason="Analysis lease acquired.")
+    started = time.perf_counter()
+    try:
+        run = await assess(row["text"], row["location_id"], row["location_label"])
+    except Exception:
+        # Preserve the safety floor even if a provider adapter fails unexpectedly.
+        d = deterministic(row["text"], row["location_id"], row["location_label"])
+        run = Run(d,None,"analysis_interrupted",round((time.perf_counter()-started)*1000,2),None,0)
+    d = run.decision
+    with connection(True) as db:
+        current = row_for(db, cid)
+        if current["lease"] != lease:
+            db.execute("UPDATE triage_cases SET original=COALESCE(original,?),run_info=COALESCE(run_info,?) WHERE id=?",
+                       (d.model_dump_json(),dump(run.audit()),cid))
+            audit(db,cid,"analysis_superseded","engine",**run.audit())
+            return present(row_for(db,cid))
+        candidates = link_candidates(db,current,d.category)
+        stage = ("fallback_review" if run.fallback else "urgent_review" if d.urgency=="P1" else
+                 "manual_review" if d.uncertainty or d.missing_information or candidates else "recommended")
+        metadata = run.audit()
+        decision = d.model_dump_json()
+        # An explicitly activated, reviewed example can only recommend a verified local desk.
+        # Combine exact jurisdiction and matching asset with the engine's existing category.
+        from .governance import reviewed_route
+        proposed = reviewed_route(db, current, d)
+        effective = decision
+        if proposed:
+            effective = dump({**d.model_dump(), "category":proposed["category"], "suggested_department":proposed["department"]})
+            stage = "fallback_review" if run.fallback else "manual_review"
+            if d.category != proposed["category"]:
+                candidates = []
+            audit(db,cid,"routing_rule_applied","rules",rule_version=proposed["version"],
+                  previous={"department":d.suggested_department},decision={"department":proposed["department"]},
+                  reason="Approved rule matched the previous category, asset and jurisdiction.")
+        extra=set(json.loads(current["safety"]))-set(d.emergency_indicators)
+        if extra:
+            combined=json.loads(effective)
+            combined.update(urgency="P1",emergency_indicators=sorted(set(d.emergency_indicators)|extra),
+                            uncertainty=list(dict.fromkeys(d.uncertainty+["updated_hazard_requires_review"])))
+            effective=dump(combined)
+            stage="urgent_review"
+        audit(db,cid,"department_recommended","rules" if run.fallback else "engine",
+              previous={"department":json.loads(current["current"] or "{}").get("suggested_department")},
+              decision={"department":json.loads(effective)["suggested_department"]},model_version=run.model,
+              reason="Checked category and location against the jurisdiction directory.")
+        db.execute("""UPDATE triage_cases SET current=?,original=COALESCE(original,?),run_info=?,stage=?,candidates=?,safety=?,
+                   lease=NULL,lease_until=NULL,revision=revision+1 WHERE id=?""",
+                   (effective,decision,dump(metadata),stage,dump(candidates),dump(json.loads(effective)["emergency_indicators"]),cid))
+        audit(db, cid, "analysis_failed" if run.fallback else "analysis_completed", "engine", **metadata,
+              previous="processing",decision=stage,reason=run.fallback or "Structured extraction validated.")
+        if run.fallback:
+            audit(db,cid,"fallback_queued","rules",**metadata,decision=stage,reason=run.fallback)
+        if candidates:
+            audit(db,cid,"links_proposed","rules", candidates=candidates,rule_version=VERSION,
+                  decision=[v["incident_id"] for v in candidates],reason="Shared asset, marker, area and landmark within the time window.")
+        return present(row_for(db,cid))
+
+
+@router.get("/officer/cases")
+def queue(authorization: str = Header(default="")):
+    actor = staff(authorization)
+    with connection() as db:
+        rows = db.execute("""SELECT * FROM triage_cases ORDER BY reviewed,
+            CASE WHEN json_extract(current,'$.urgency')='P1' OR safety!='[]' THEN 0 ELSE 1 END, received DESC""")
+        return [present(r, internal=True) for r in rows if allowed(actor,r)]
+
+
+@router.get("/officer/cases/{cid}/audit")
+def history(cid: str, authorization: str = Header(default="")):
+    actor = staff(authorization)
+    with connection() as db:
+        scoped(actor,row_for(db, cid))
+        return [dict(seq=r["seq"],at=r["at"],actor=r["actor"],action=r["action"],**json.loads(r["payload"]))
+                for r in db.execute("SELECT * FROM triage_log WHERE case_id=? ORDER BY seq", (cid,))]
+
+
+@router.post("/officer/cases/{cid}/decision")
+def correct(cid: str, body: Correction, authorization: str = Header(default="")):
+    actor = staff(authorization)
+    with connection(True) as db:
+        row = scoped(actor,row_for(db, cid))
+        if row["revision"] != body.revision:
+            raise HTTPException(409, "Case changed. Refresh before reviewing.")
+        loc = body.location_id if "location_id" in body.model_fields_set else row["location_id"]
+        if loc is not None and loc not in locations():
+            raise HTTPException(422,"Unknown LGD location.")
+        areas=desk_areas(actor)
+        if areas is not None and loc not in areas:
+            raise HTTPException(403,"Central review required to change this jurisdiction.")
+        if body.department and body.department not in desks(body.category,loc):
+            raise HTTPException(422, "Desk outside category or verified jurisdiction.")
+        prior = json.loads(row["current"] or "{}")
+        if (row["safety"] != "[]" or prior.get("urgency") == "P1") and body.urgency != "P1" and not body.danger_reassessed:
+            raise HTTPException(422,"Explicitly reassess the reported danger before lowering urgency.")
+        incident = row["incident_id"] if "incident_id" not in body.model_fields_set else (body.incident_id or "TI-"+cid[3:])
+        if body.link_action == "reject":
+            incident = row["incident_id"]
+        elif body.link_action == "separate":
+            # The lead report can share its original incident with other citizens.
+            incident = "TI-"+uuid4().hex
+            db.execute("INSERT INTO triage_incidents VALUES(?)",(incident,))
+        if not db.execute("SELECT 1 FROM triage_incidents WHERE id=?",(incident,)).fetchone():
+            raise HTTPException(422,"Unknown incident.")
+        changed_link = incident != row["incident_id"]
+        if changed_link:
+            siblings = db.execute("SELECT * FROM triage_cases WHERE incident_id=? AND id!=?", (incident,cid)).fetchall()
+            if any(not allowed(actor,r) for r in siblings):
+                raise HTTPException(404,"Incident unavailable.")
+            if any(r["location_id"] != loc or json.loads(r["current"] or "{}").get("suggested_department") != body.department or
+                   json.loads(r["current"] or "{}").get("category") != body.category for r in siblings):
+                raise HTTPException(409,"Linked cases need a common verified area and department.")
+            if not siblings and body.link_action!="separate" and incident != "TI-"+cid[3:]:
+                raise HTTPException(422,"Select an active incident or this report's original incident.")
+        if changed_link and body.link_action!="separate" and db.execute("SELECT 1 FROM incident_work WHERE incident_id IN (?,?) AND cycle>0",
+                                       (incident,row["incident_id"])).fetchone():
+            raise HTTPException(409,"Choose a new separate incident to correct a link after a submitted repair.")
+        if not changed_link and prior.get("suggested_department") != body.department and db.execute(
+                "SELECT 1 FROM incident_work WHERE incident_id=? AND status!='new'",(incident,)).fetchone():
+            raise HTTPException(409,"Use a coordinated department transfer for active assignments.")
+        if not changed_link and (prior.get("suggested_department") != body.department or loc != row["location_id"]
+                or body.category != prior.get("category")) and db.execute(
+                "SELECT 1 FROM triage_cases WHERE incident_id=? AND id!=?", (incident,cid)).fetchone():
+            raise HTTPException(409,"Use a coordinated transfer or unlink this case first.")
+        # Free-text reason is staff-supplied; strip contact-like details from the audit.
+        reason = body.reason
+        secrets = [os.getenv(name) for name in ("TRIVENI_OFFICER_TOKEN","TRIVENI_REVIEWER_TOKEN","TRIVENI_LLM_API_KEY",
+                                                 "OPENAI_API_KEY","ANTHROPIC_API_KEY","TRIVENI_DEMO_SECRET")]
+        secrets.extend(a.get("token") for a in json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}").values())
+        for secret in secrets:
+            if secret:
+                reason = reason.replace(secret, "[redacted]")
+        reason = re.sub(r"(?i)bearer\s+\S+|\bsk-[\w-]+|[\w.+-]+@[\w.-]+\.\w+|(?:\+?\d[\s()-]*){8,}", "[redacted]", reason)
+        before = {k:prior.get(k) for k in ("category","urgency","suggested_department")}
+        after = {"category":body.category,"urgency":body.urgency,"suggested_department":body.department}
+        effective = {**prior, **after, "location": loc, "missing_information":[] if loc else ["verified_location"]}
+        if body.danger_reassessed and body.urgency!="P1":
+            effective["emergency_indicators"]=[]
+            db.execute("UPDATE triage_cases SET safety='[]' WHERE id=?",(cid,))
+        db.execute("""UPDATE triage_cases SET current=?,incident_id=?,location_id=?,stage='reviewed',reviewed=1,lease=NULL,
+                   lease_until=NULL,revision=revision+1 WHERE id=?""",(dump(effective),incident,loc,cid))
+        audit(db,cid,"officer_decision",actor,previous={**before,"incident_id":row["incident_id"],"location":row["location_id"]},
+              decision={**after,"incident_id":incident,"location":loc},reason=reason,danger_reassessed=body.danger_reassessed)
+        if body.link_action=="reject":
+            audit(db,cid,"incident_link_rejected",actor,previous=[c["incident_id"] for c in json.loads(row["candidates"])],
+                  decision=incident,reason=reason)
+        if changed_link or body.link_action=="reject":
+            db.execute("UPDATE triage_cases SET candidates='[]' WHERE id=?",(cid,))
+        if changed_link:
+            db.execute("UPDATE incident_work SET revision=revision+1 WHERE incident_id=?",(row["incident_id"],))
+            # Removing a wrongly linked case can complete the remaining citizens' confirmation quorum.
+            former=row["incident_id"]
+            members=db.execute("SELECT id FROM triage_cases WHERE incident_id=?",(former,)).fetchall()
+            old_work=db.execute("SELECT status,cycle FROM incident_work WHERE incident_id=?",(former,)).fetchone()
+            if members and old_work and old_work["status"]=="awaiting_feedback" and not db.execute("""
+                SELECT 1 FROM triage_cases c WHERE c.incident_id=? AND NOT EXISTS(
+                 SELECT 1 FROM case_feedback f WHERE f.case_id=c.id AND f.incident_id=c.incident_id
+                 AND f.cycle=? AND f.outcome='confirmed') LIMIT 1""",(former,old_work["cycle"])).fetchone():
+                db.execute("UPDATE incident_work SET status='verified' WHERE incident_id=?",(former,))
+                for m in members:
+                    audit(db,m["id"],"status_updated","system",entity_type="incident",entity_id=former,
+                          previous="awaiting_feedback",decision="verified",reason="All remaining case owners confirmed the repair.")
+            audit(db,cid,"incident_unlinked",actor,previous=row["incident_id"],decision=None,reason=reason)
+            references=["report:"+cid]
+            if siblings:
+                match=next((c for c in json.loads(row["candidates"]) if c["incident_id"]==incident),None)
+                references=match.get("evidence_refs",references+[match["evidence_ref"]]) if match else references+["report:"+siblings[0]["id"]]
+            audit(db,cid,"incident_linked",actor,previous=None,decision=incident,reason=reason,evidence_refs=references)
+        db.execute("INSERT OR IGNORE INTO incident_work(incident_id) VALUES(?)",(incident,))
+        db.execute("UPDATE incident_work SET first_review=COALESCE(first_review,?),revision=revision+1 WHERE incident_id=?",
+                   (time.time(),incident))
+        return present(row_for(db,cid), internal=True)
+
+
+@router.post("/officer/cases/{cid}/approve-example/{seq}")
+def approve(cid: str, seq: int, authorization: str = Header(default="")):
+    staff(authorization, reviewer=True)
+    with connection(True) as db:
+        row = row_for(db,cid)
+        last = db.execute("SELECT * FROM triage_log WHERE case_id=? AND action='officer_decision' ORDER BY seq DESC LIMIT 1",
+                          (cid,)).fetchone()
+        if not last or last["seq"] != seq or (last["actor"] != "officer" and not last["actor"].startswith("desk/")):
+            raise HTTPException(409,"Select the latest decision by a separate officer.")
+        record = json.loads(last["payload"])
+        decision = record["decision"]
+        if decision == record["previous"]:
+            raise HTTPException(422,"A routing example requires a documented change.")
+        if not decision["suggested_department"]:
+            raise HTTPException(422,"An approved routing example needs a verified jurisdiction and a desk.")
+        example = dict(category=decision["category"],department=decision["suggested_department"],
+                       location_id=row["location_id"],assets=sorted(features(row["text"],ASSETS)))
+        if db.execute("INSERT OR IGNORE INTO triage_examples VALUES(?,?,?)",(seq,time.time(),dump(example))).rowcount:
+            audit(db,cid,"example_approved","reviewer",decision_seq=seq,decision="approved",reason_ref=f"decision:{seq}")
+        return example
+
+
+@router.get("/officer/examples")
+def examples(authorization: str = Header(default="")):
+    staff(authorization, reviewer=True)
+    with connection() as db:
+        return [dict(decision_seq=r[0], **json.loads(r[1])) for r in db.execute(
+            """SELECT x.decision_seq,x.value FROM triage_examples x JOIN triage_log l ON l.seq=x.decision_seq
+               WHERE NOT EXISTS (SELECT 1 FROM triage_log newer WHERE newer.case_id=l.case_id
+                  AND newer.action='officer_decision' AND newer.seq>l.seq) ORDER BY x.decision_seq""")]

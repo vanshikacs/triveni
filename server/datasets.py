@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -90,8 +91,22 @@ def validate(lgd, directory, splits):
                 and loc["name"] and type(loc["lgd_code"]) is int and loc["lgd_code"] > 0
                 and loc["id"] == f"{loc['kind']}-{loc['lgd_code']}", f"Invalid LGD record {loc['id']}")
         require({locations[p]["kind"] for p in loc["parents"]} == parent_kinds[loc["kind"]], "Invalid LGD hierarchy")
-        if loc["kind"] != "gram_panchayat":
-            require(loc["lgd_code"] in source["selected_codes"], "LGD selection mismatch")
+        field = "localBodyCode" if loc["kind"] == "gram_panchayat" else source["selection_field"]
+        name_field = field.removesuffix("Code") + "NameEnglish"
+        evidence = [r for r in source["records"] if r[field] == loc["lgd_code"] and r[name_field] == loc["name"]]
+        require(evidence and all(r[source["selection_field"]] in source["selected_codes"] for r in evidence),
+                f"{loc['id']} has no matching source row")
+        if loc["kind"] == "village":
+            row = evidence[0]
+            require({f"subdistrict-{row['subDistrictCode']}", f"block-{row['blockCode']}",
+                     f"gram_panchayat-{row['localBodyCode']}"} == set(loc["parents"]), "Village coverage mismatch")
+        elif loc["kind"] == "gram_panchayat":
+            require(all(loc["parents"] == [f"block-{r['blockCode']}"] and r["localBodyTypeCode"] == 3 for r in evidence),
+                    "Panchayat coverage mismatch")
+        elif loc["parents"]:
+            kind, code = loc["parents"][0].split("-")
+            query = parse_qs(urlsplit(source["url"]).query)
+            require(query.get(kind + "Code") == [code], "Parent differs from the source request")
     require({k for k, v in locations.items() if v["kind"] == "state"} == {"state-9"}, "Expected UP subset")
     require(all(row["lgd_code"] is None and row["status"] == "requires_verification" for row in lgd["unverified"]),
             "Unverified locations cannot have official codes")
@@ -114,6 +129,9 @@ def validate(lgd, directory, splits):
         groups = {}
         for row in rows:
             key, gold, location = row["id"], row["expected"], row["location_id"]
+            require(set(row) == {"id", "language", "text", "location_id", "reported_at", "expected", "scenario_events"}
+                    and set(gold) == {"category", "urgency", "department_ids", "emergency_indicators", "disposition",
+                                      "clarification", "incident_id", "distinct_from"}, f"{key} unexpected fixture fields")
             text = " ".join(row["text"].casefold().split())
             require(re.fullmatch(prefix + r"-\d{3}", key) and text and text not in seen_text, f"{key} repeated or empty")
             require(not re.search(r"\b\d(?:[ -]?\d){9,}\b|[\w.+-]+@[\w.-]+\.\w+", text), f"{key} contact-like text")
@@ -130,8 +148,11 @@ def validate(lgd, directory, splits):
                 desk = departments[route]
                 require(gold["category"] in desk["issue_categories"] and
                         any(location in scopes[s] for s in desk["jurisdictions"]), f"{key} out-of-scope desk")
-            require(gold["disposition"] in {"urgent_human_review", "clarify", "invalid_input", "suggest_route"} and
-                    (gold["disposition"] != "clarify" or gold["clarification"]), f"{key} invalid disposition")
+            disposition = ("urgent_human_review" if indicators else "invalid_input" if gold["urgency"] == "P4"
+                           else "suggest_route" if routes else "clarify")
+            require(gold["disposition"] == disposition and
+                    (not (disposition == "clarify" or indicators and location is None) or gold["clarification"]),
+                    f"{key} invalid disposition or clarification")
             group = gold["incident_id"]
             if group:
                 require(re.fullmatch(prefix + r"-INC-\d{3}", group), f"{key} incident namespace")
@@ -207,6 +228,8 @@ def read_demo(path):
 
 
 if __name__ == "__main__":
+    from dotenv import load_dotenv
+    load_dotenv(ROOT/".env",override=False)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=database_path())
     parser.add_argument("--check", action="store_true", help="Validate offline without writing a database")

@@ -11,7 +11,7 @@ def shot(page, name, full=True):
     page.screenshot(path=f"{OUT}/{name}.png", full_page=full)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(args=["--no-sandbox"])
+    b = p.chromium.launch(channel=os.environ.get("TRIVENI_TEST_BROWSER"), args=["--no-sandbox"])
     page = b.new_page(viewport={"width": 1440, "height": 900})
     page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type in ("error",) else None)
     page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
@@ -21,7 +21,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(1400); shot(page, "01_entry", full=False)
 
     # Step 2: report, submit Hindi sample (preloaded)
-    page.get_by_role("button", name="Report an issue").first.click()
+    page.get_by_role("link", name="Try the fictional walkthrough").click()
     page.wait_for_timeout(300)
     assert "ट्रांसफॉर्मर" in page.locator("#complaint").input_value(), "Hindi sample not preloaded"
     shot(page, "02_report_form", full=False)
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     # Step 6-7: command centre, open INC-2041
     page.get_by_role("button", name="Review in command centre").click(); page.wait_for_timeout(800)
     shot(page, "08_incident_drawer", full=False)
-    page.goto(BASE + "#command"); page.wait_for_timeout(600)
+    page.goto(BASE + "#walkthroughCommand"); page.wait_for_timeout(600)
     shot(page, "09_command_centre", full=False)
     page.locator("tr", has_text="INC-2041").click(); page.wait_for_timeout(500)
 
@@ -103,7 +103,7 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Reset demo").click()
     page.get_by_role("dialog").get_by_role("button", name="Reset demo").click(); page.wait_for_timeout(500)
-    page.goto(BASE + "#command"); page.wait_for_timeout(400)
+    page.goto(BASE + "#walkthroughCommand"); page.wait_for_timeout(400)
     row = page.locator("tr", has_text="INC-2041").inner_text()
     assert "7" in row and "Needs review" in row, f"reset failed: {row}"
 

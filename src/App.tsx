@@ -1,125 +1,61 @@
-import { useEffect, useState } from 'react';
-import { FlaskConical, RotateCcw } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { LockKeyhole } from 'lucide-react';
 import { useStore } from './lib/store';
-import { Button, SimBanner, cx, useConfirm, useToast } from './components/ui';
-import Entry from './screens/Entry';
-import Report from './screens/Report';
-import Intelligence from './screens/Intelligence';
-import Command from './screens/Command';
-import SampleCases from './screens/SampleCases';
+import { useConfirm, useToast } from './components/ui';
+import { PortalShell, restrictedRoutes, stateOnly } from './components/PortalShell';
+import { InterfaceContext, words, type Locale, type Staff } from './lib/interface';
+import { request } from './lib/live';
+import { CitizenHome, Profile } from './screens/Citizen';
 
-/** Routes are plain hash names (#report, #command-INC-2041) so links survive any static host or sandbox. */
-export function toHash(path: string) {
-  const parts = path.split('/').filter(Boolean);
-  return parts.length ? `#${parts.join('-')}` : '#home';
+const Report=lazy(()=>import('./screens/Report')), Department=lazy(()=>import('./screens/Department')), CaseQueue=lazy(()=>import('./screens/CaseQueue'));
+const State=lazy(()=>import('./screens/State')), CaseHistory=lazy(()=>import('./screens/CaseHistory')), Tools=lazy(()=>import('./screens/WorkspaceViews'));
+const Intelligence=lazy(()=>import('./screens/Intelligence')), Command=lazy(()=>import('./screens/Command')), Samples=lazy(()=>import('./screens/SampleCases')), Entry=lazy(()=>import('./screens/Entry'));
+
+export function toHash(path:string){const parts=path.split('/').filter(Boolean);return parts.length?'#'+parts.join('-'):'#home';}
+export function navigate(path:string){window.location.hash=toHash(path);}
+function readRoute(){
+  const raw=window.location.hash.replace(/^#\/?/,'')||'home';
+  if(raw.includes('/'))return raw.split('/');
+  const split=raw.indexOf('-');return split<0?[raw]:[raw.slice(0,split),raw.slice(split+1)];
 }
-export function navigate(path: string) {
-  window.location.hash = toHash(path);
+function SignIn({route,enter,locale}:{route:string;enter:(s:Staff)=>void;locale:Locale}){
+  const [token,setToken]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const t=(en:string,hi:string)=>words(locale,en,hi);
+  const label=route==='state'?'State reviewer access token':route==='command'||route==='review'?'Staff access token':'Department or staff access token';
+  return <div className="citizen-page"><article className="signin-panel"><span className="service-icon"><LockKeyhole/></span><div className="eyeline">{t('STAFF ACCESS','कर्मचारी प्रवेश')}</div><h1>{t('Workspace sign in','कार्यक्षेत्र में प्रवेश')}</h1><p>{t('Use your staff credential to open the workspace assigned to your role.','अपने कार्यक्षेत्र के लिए कर्मचारी टोकन दर्ज करें।')}</p>
+    <form onSubmit={async e=>{e.preventDefault();setError('');setBusy(true);try{
+      const data=await request<Omit<Staff,'token'>>('/officer/session',{Authorization:'Bearer '+token});
+      if(stateOnly.has(route)&&data.role!=='reviewer')throw new Error('State reviewer access is required for analytics.');
+      enter({...data,token});
+    }catch(err){setError(err instanceof Error?err.message:'Sign-in unavailable.');}finally{setBusy(false);}}}>
+    <label>{t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>
+    <button className="primary-link" disabled={busy}>{busy?t('Verifying…','जाँच जारी…'):route==='command'?t('Open queue','कतार खोलें'):t('Open workspace','कार्यक्षेत्र खोलें')}</button>{error&&<p role="alert">{error}</p>}</form></article></div>;
 }
-function parseHash(): string {
-  const h = window.location.hash.replace(/^#\/?/, '');
-  if (!h || h === 'home') return '/';
-  if (h.includes('/')) return `/${h}`; // legacy #/x/y links
-  const i = h.indexOf('-');
-  return i === -1 ? `/${h}` : `/${h.slice(0, i)}/${h.slice(i + 1)}`;
-}
-
-function useHashRoute() {
-  const get = parseHash;
-  const [route, setRoute] = useState(get);
-  useEffect(() => {
-    const on = () => { setRoute(get()); window.scrollTo({ top: 0 }); };
-    window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
-  }, []);
-  return route;
-}
-
-export function Mark({ className = 'size-6' }: { className?: string }) {
-  // Three streams meeting at one point: the confluence that gives TRIVENI its name.
-  return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden fill="none">
-      <path d="M3 6 C 14 6, 16 16, 27 16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M3 16 H 27" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" opacity=".55" />
-      <path d="M3 26 C 14 26, 16 16, 27 16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="27.5" cy="16" r="3" fill="#b8711a" />
-    </svg>
-  );
-}
-
-export default function App() {
-  const route = useHashRoute();
-  const { reset, state } = useStore();
-  const toast = useToast();
-  const { ask, node } = useConfirm();
-  const [seg, param] = route.split('/').filter(Boolean);
-  const latestCase = state.cases[0]?.complaintId;
-
-  const nav = [
-    { key: '', label: 'Overview', href: '/' },
-    { key: 'report', label: 'Report an issue', href: '/report' },
-    { key: 'intelligence', label: 'Intelligence', href: latestCase ? `/intelligence/${latestCase}` : '/intelligence' },
-    { key: 'command', label: 'Command centre', href: '/command' },
-    { key: 'samples', label: 'Sample cases', href: '/samples' },
-  ];
-  const active = seg ?? '';
-
+export default function App(){
+  const [[seg,param],setRoute]=useState(readRoute);const [staff,setStaff]=useState<Staff|null>(null);
+  const [locale,setLanguage]=useState<Locale>(()=>localStorage.getItem('triveni-interface-language')==='hi'?'hi':'en');
+  const {reset}=useStore(),toast=useToast(),{ask,node}=useConfirm();
+  function setLocale(v:Locale){localStorage.setItem('triveni-interface-language',v);setLanguage(v);}
+  useEffect(()=>{document.documentElement.lang=locale;},[locale]);
+  useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
+  const legacy=seg==='walkthroughReport'||seg==='walkthroughCommand'||seg==='intelligence'||seg==='walkthrough'||(seg==='command'&&param?.startsWith('INC-'));
+  const restricted=!legacy&&(restrictedRoutes.has(seg)||seg==='review');
   let screen;
-  if (!seg) screen = <Entry />;
-  else if (seg === 'report') screen = <Report />;
-  else if (seg === 'intelligence') screen = <Intelligence complaintId={param} />;
-  else if (seg === 'command') screen = <Command incidentId={param} />;
-  else if (seg === 'samples') screen = <SampleCases />;
-  else screen = <Entry />;
-
-  return (
-    <div className="min-h-screen flex flex-col">
-      <button onClick={() => document.getElementById('main')?.focus()} className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 bg-surface px-3 py-1 rounded z-50">Skip to content</button>
-      <header className="sticky top-0 z-40 bg-paper/90 backdrop-blur border-b hairline">
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 h-14 flex items-center gap-6">
-          <a href="#home" className="flex items-center gap-2 text-indigo shrink-0" aria-label="TRIVENI home">
-            <Mark />
-            <span className="font-display font-extrabold text-[17px] tracking-[0.14em] text-ink">TRIVENI</span>
-          </a>
-          <nav className="hidden md:flex items-center gap-1" aria-label="Main">
-            {nav.map((n) => (
-              <a key={n.key} href={toHash(n.href)} aria-current={active === n.key ? 'page' : undefined}
-                className={cx('px-3 py-1.5 rounded-[6px] text-[14px] transition-colors', active === n.key ? 'text-ink bg-ink/[0.06] font-medium' : 'text-muted hover:text-ink')}>
-                {n.label}
-              </a>
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-[12px] font-medium text-saffron bg-saffron-wash rounded-[4px] px-2 h-6">
-              <FlaskConical className="size-3.5" aria-hidden /> Demo environment
-            </span>
-            <Button size="sm" variant="ghost" onClick={() => ask({
-              title: 'Reset the demo?',
-              body: <p>This restores the original simulated dataset and clears your submissions, officer decisions and notes in this browser.</p>,
-              confirm: 'Reset demo', tone: 'danger',
-              onConfirm: () => { reset(); navigate('/'); toast({ tone: 'success', text: 'Demo reset. Simulated data restored.' }); },
-            })}>
-              <RotateCcw className="size-3.5" aria-hidden /> <span className="hidden sm:inline">Reset demo</span>
-            </Button>
-          </div>
-        </div>
-        <nav className="md:hidden flex gap-1 overflow-x-auto px-3 pb-2" aria-label="Main (mobile)">
-          {nav.map((n) => (
-            <a key={n.key} href={toHash(n.href)} aria-current={active === n.key ? 'page' : undefined}
-              className={cx('shrink-0 px-3 py-1 rounded-[6px] text-[13px]', active === n.key ? 'bg-ink/[0.07] text-ink font-medium' : 'text-muted')}>
-              {n.label}
-            </a>
-          ))}
-        </nav>
-      </header>
-      <main id="main" tabIndex={-1} className="flex-1 outline-none">{screen}</main>
-      <footer className="border-t hairline">
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 py-4 flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
-          <SimBanner />
-          <p className="text-[12px] text-faint">Idea-stage prototype for AI Kaushal Hackathon 2026. Not connected to IGRS, CM Helpline 1076 or any government system.</p>
-        </div>
-      </footer>
-      {node}
-    </div>
-  );
+  if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale}/>;
+  else if(stateOnly.has(seg)&&staff?.role!=='reviewer')screen=<section className="citizen-page"><h1>State reviewer access required</h1><a href="#desk">Open department workspace</a></section>;
+  else if(seg==='desk'||seg==='priority'||seg==='orchestrator'||seg==='relay'||seg==='map')screen=<Department key={seg+'/'+(param||'')} mode={seg} initialCase={param} token={staff!.token}/>;
+  else if(seg==='state')screen=<State token={staff!.token}/>;
+  else if(seg==='review'||(seg==='command'&&!legacy))screen=<CaseQueue key={param} initialCase={param} credential={staff!.token}/>;
+  else if(restricted)screen=<Tools key={seg} view={seg} staff={staff!}/>;
+  else if(seg==='history'||seg==='samman')screen=<CaseHistory key={seg} recognitionOnly={seg==='samman'}/>;
+  else if(seg==='profile')screen=<Profile/>;
+  else if(seg==='report'||seg==='walkthroughReport')screen=<Report key={seg} mode={param} walkthrough={seg==='walkthroughReport'}/>;
+  else if(seg==='intelligence')screen=<Intelligence complaintId={param}/>;
+  else if(seg==='walkthroughCommand'||legacy&&seg==='command')screen=<Command incidentId={param}/>;
+  else if(seg==='samples')screen=<Samples/>;
+  else if(seg==='walkthrough')screen=<Entry/>;
+  else screen=<CitizenHome/>;
+  const demoReset=legacy?<button onClick={()=>ask({title:'Reset the demo?',body:<p>Restore the fictional walkthrough in this browser.</p>,confirm:'Reset demo',tone:'danger',onConfirm:()=>{reset();navigate('/');toast({tone:'success',text:'Demo reset. Simulated data restored.'});}})}>Reset demo</button>:null;
+  return <InterfaceContext.Provider value={{locale,setLocale,staff}}><PortalShell key={staff?.identity||'public'} segment={seg} onLogout={()=>{setStaff(null);if(!restricted)navigate('/desk');}} reset={demoReset}>
+    <Suspense fallback={<p className="citizen-page" role="status">Loading workspace…</p>}>{screen}</Suspense></PortalShell>{node}</InterfaceContext.Provider>;
 }

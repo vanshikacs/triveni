@@ -239,6 +239,7 @@ export default function Command({ incidentId }: { incidentId?: string }) {
         <div>
           <h1 className="font-display text-[28px] font-semibold leading-tight">Command centre</h1>
           <p className="text-[14.5px] text-muted mt-1">Simulated officer view. Every action here changes this demo only.</p>
+          <a className="underline" href="#walkthroughReport">Submit a fictional walkthrough report</a>
         </div>
       </div>
 
@@ -288,7 +289,7 @@ export default function Command({ incidentId }: { incidentId?: string }) {
             </div>
 
             <div className="mt-3 panel overflow-x-auto">
-              <table className="w-full text-[14px] min-w-[960px]">
+              <table className="incident-register w-full text-[14px] min-w-[960px]">
                 <thead>
                   <tr className="text-left text-[12.5px] text-muted border-b hairline">
                     {['Incident', 'Issue', 'Location', 'Reports', 'Priority', 'Department', 'Status', 'Updated'].map((h) => <th key={h} scope="col" className="font-medium px-4 py-2.5">{h}</th>)}
@@ -300,17 +301,17 @@ export default function Command({ incidentId }: { incidentId?: string }) {
                     return (
                       <tr key={i.id} tabIndex={0} onClick={() => navigate(`/command/${i.id}`)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/command/${i.id}`); } }}
                         className={cx('border-b hairline last:border-0 cursor-pointer hover:bg-paper/70 focus:bg-indigo-wash/50 outline-none', selected?.id === i.id && 'bg-indigo-wash/40')}>
-                        <td className="px-4 py-3 num font-medium whitespace-nowrap">{i.id}</td>
-                        <td className="px-4 py-3 max-w-[300px]">
+                        <td data-label="Incident" className="px-4 py-3 num font-medium whitespace-nowrap">{i.id}</td>
+                        <td data-label="Issue" className="px-4 py-3 max-w-[300px]">
                           <div className="leading-snug">{i.title}</div>
                           {i.mergeState === 'proposed' && <div className="mt-1"><Badge tone="saffron">Merge proposed</Badge></div>}
                         </td>
-                        <td className="px-4 py-3 text-muted whitespace-nowrap">{p ? `${p.village.split(',')[0]}, ${p.district}` : '—'}</td>
-                        <td className="px-4 py-3 num">{i.complaintIds.length}</td>
-                        <td className="px-4 py-3"><PriorityBadge p={i.priority} /></td>
-                        <td className="px-4 py-3 text-muted leading-snug max-w-[200px]">{i.routing.department}</td>
-                        <td className="px-4 py-3"><StatusBadge s={i.status} /></td>
-                        <td className="px-4 py-3 text-muted num whitespace-nowrap">{ago(i.updatedAt)}</td>
+                        <td data-label="Location" className="px-4 py-3 text-muted whitespace-nowrap">{p ? `${p.village.split(',')[0]}, ${p.district}` : '—'}</td>
+                        <td data-label="Reports" className="px-4 py-3 num">{i.complaintIds.length}</td>
+                        <td data-label="Priority" className="px-4 py-3"><PriorityBadge p={i.priority} /></td>
+                        <td data-label="Department" className="px-4 py-3 text-muted leading-snug max-w-[200px]">{i.routing.department}</td>
+                        <td data-label="Status" className="px-4 py-3"><StatusBadge s={i.status} /></td>
+                        <td data-label="Updated" className="px-4 py-3 text-muted num whitespace-nowrap">{ago(i.updatedAt)}</td>
                       </tr>
                     );
                   })}
@@ -366,7 +367,7 @@ export default function Command({ incidentId }: { incidentId?: string }) {
         </ol>
       )}
 
-      {selected && <IncidentDetail inc={selected} onClose={() => navigate('/command')} />}
+      {selected && <IncidentDetail inc={selected} onClose={() => navigate('/walkthroughCommand')} />}
       {incidentId && !selected && (
         <p className="mt-4 text-[14px] text-alarm flex items-center gap-2"><Scissors className="size-4" aria-hidden />Incident {incidentId} is not in this demo dataset. It may have been reset.</p>
       )}

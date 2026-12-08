@@ -1,5 +1,5 @@
-import type lgd from '../../data/lgd_up.json';
-import type directory from '../../data/department_directory.json';
+import lgd from '../../data/lgd_up.json';
+import directory from '../../data/department_directory.json';
 
 export const languages = { hi: 'Hindi', hinglish: 'Hinglish', en: 'English', awa: 'Awadhi', bho: 'Bhojpuri' };
 
@@ -35,10 +35,6 @@ export async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
     if (!response.ok) throw new Error('The demo database is unavailable.');
     return response.json();
   }
-  const [lgd, directory, reports] = await Promise.all([
-    import('../../data/lgd_up.json'),
-    import('../../data/department_directory.json'),
-    import('../../data/grievances.jsonl?raw'),
-  ]);
-  return { lgd: lgd.default, directory: directory.default, reports: reports.default.trim().split('\n').map(row => JSON.parse(row)) };
+  const reports = await import('../../data/grievances.jsonl?raw');
+  return { lgd, directory, reports: reports.default.trim().split('\n').map(row => JSON.parse(row)) };
 }

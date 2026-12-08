@@ -19,6 +19,12 @@ def snapshot():
         if {r[key] for r in selected} != set(codes) or len(selected) != len(codes):
             raise ValueError(f"LGD selection changed in {path}. Review before updating.")
         sources[source] = {"url": url, "method": "POST", "selection_field": key, "selected_codes": codes}
+        # Preserve only the published fields needed to audit a name, code or hierarchy.
+        fields = [key, key.removesuffix("Code") + "NameEnglish"]
+        if source == "village_hierarchy":
+            fields += ["stateCode", "districtCode", "subDistrictCode", "blockCode",
+                       "localBodyTypeCode", "localBodyCode", "localBodyNameEnglish"]
+        sources[source]["records"] = [{f: row[f] for f in fields} for row in sorted(selected, key=lambda r: r[key])]
         return selected
 
     def add(kind, code, name, parents, source):

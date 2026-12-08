@@ -10,6 +10,12 @@
       "selection_field": "stateCode",
       "selected_codes": [
         9
+      ],
+      "records": [
+        {
+          "stateCode": 9,
+          "stateNameEnglish": "Uttar Pradesh"
+        }
       ]
     },
     "districts": {
@@ -20,6 +26,20 @@
         129,
         162,
         183
+      ],
+      "records": [
+        {
+          "districtCode": 129,
+          "districtNameEnglish": "Bara Banki"
+        },
+        {
+          "districtCode": 162,
+          "districtNameEnglish": "Lucknow"
+        },
+        {
+          "districtCode": 183,
+          "districtNameEnglish": "Sitapur"
+        }
       ]
     },
     "blocks": {
@@ -29,6 +49,16 @@
       "selected_codes": [
         944,
         947
+      ],
+      "records": [
+        {
+          "blockCode": 944,
+          "blockNameEnglish": "Dariyabad"
+        },
+        {
+          "blockCode": 947,
+          "blockNameEnglish": "Haidargarh"
+        }
       ]
     },
     "subdistricts": {
@@ -37,6 +67,12 @@
       "selection_field": "subdistrictCode",
       "selected_codes": [
         901
+      ],
+      "records": [
+        {
+          "subdistrictCode": 901,
+          "subdistrictNameEnglish": "Haidergarh"
+        }
       ]
     },
     "municipal": {
@@ -45,6 +81,12 @@
       "selection_field": "localBodyCode",
       "selected_codes": [
         249234
+      ],
+      "records": [
+        {
+          "localBodyCode": 249234,
+          "localBodyNameEnglish": "Lucknow"
+        }
       ]
     },
     "village_hierarchy": {
@@ -56,6 +98,52 @@
         165576,
         165654,
         165655
+      ],
+      "records": [
+        {
+          "villageCode": 165576,
+          "villageNameEnglish": "Harpalpur",
+          "stateCode": 9,
+          "districtCode": 129,
+          "subDistrictCode": 901,
+          "blockCode": 947,
+          "localBodyTypeCode": 3,
+          "localBodyCode": 51941,
+          "localBodyNameEnglish": "Harpalpur"
+        },
+        {
+          "villageCode": 165613,
+          "villageNameEnglish": "Baharamau",
+          "stateCode": 9,
+          "districtCode": 129,
+          "subDistrictCode": 901,
+          "blockCode": 947,
+          "localBodyTypeCode": 3,
+          "localBodyCode": 51959,
+          "localBodyNameEnglish": "Ohraamau"
+        },
+        {
+          "villageCode": 165654,
+          "villageNameEnglish": "Bali Pur",
+          "stateCode": 9,
+          "districtCode": 129,
+          "subDistrictCode": 901,
+          "blockCode": 947,
+          "localBodyTypeCode": 3,
+          "localBodyCode": 51929,
+          "localBodyNameEnglish": "Chiraiya"
+        },
+        {
+          "villageCode": 165655,
+          "villageNameEnglish": "Chakdoma",
+          "stateCode": 9,
+          "districtCode": 129,
+          "subDistrictCode": 901,
+          "blockCode": 947,
+          "localBodyTypeCode": 3,
+          "localBodyCode": 51929,
+          "localBodyNameEnglish": "Chiraiya"
+        }
       ]
     }
   },
