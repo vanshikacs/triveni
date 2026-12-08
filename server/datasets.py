@@ -22,8 +22,12 @@ EVENT_ACTORS = {
 }
 
 
+from contextvars import ContextVar
+channel_exercise = ContextVar("channel_exercise", default=False)
+
 def database_path():
-    return Path(os.getenv("TRIVENI_DATA_DB") or ROOT / "server/triveni-fixtures.sqlite3")
+    primary=Path(os.getenv("TRIVENI_DATA_DB") or ROOT / "server/triveni-fixtures.sqlite3")
+    return primary.with_name(primary.name+".channel-demo.sqlite3") if channel_exercise.get() else primary
 
 
 def require(condition, message):

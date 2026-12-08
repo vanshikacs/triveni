@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from .datasets import DATA
 
-VERSION = "up-triage-2.1"
+VERSION = "up-triage-2.2"
 Category = Literal["power", "water", "road", "sanitation", "streetlight", "anganwadi", "health",
                    "education", "municipal", "police", "fire", "disaster", "other"]
 Urgency = Literal["P1", "P2", "P3", "P4"]
@@ -93,7 +93,8 @@ SPLIT = re.compile(r"[।.!?;\n]+|,\s*|\b(?:but|however|lekin|magar)\b|लेक
 def safety(text):
     hits, flags, denied = [], set(), set()
     for clause in SPLIT.split(text):
-        s = norm(clause)
+        s = re.sub(r"([a-z])\1{2,}",r"\1\1",norm(clause))
+        s = re.sub(r"\b(?:sa+ns|saa+ns)\b","saans",s)
         if not s:
             continue
         for tag, (category, pattern) in DANGER.items():

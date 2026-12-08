@@ -41,6 +41,8 @@ def check(url,db,officer,reviewer):
         page.get_by_role("link",name="Speak to TRIVENI").click()
         expect(page.locator("#complaint")).to_have_value("The water pipe is leaking at the blue gate.")
         page.get_by_role("button",name="Use my GPS location").click()
+        expect(page.locator("#loc")).to_have_value("")
+        page.get_by_role("button",name="Use device position as incident site").click()
         expect(page.locator("#loc")).to_have_value("GPS 26.85000, 80.95000 (reported accuracy ±35 m)")
         # A transport timeout before acknowledgement must retain a recoverable submission key.
         calls=[]

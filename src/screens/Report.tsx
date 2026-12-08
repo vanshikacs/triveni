@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AudioCapture } from './JanVaani';
 import { Check, ChevronRight, ImagePlus, Loader2, MapPin, Mic, Square, Trash2, Waves } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { SAMPLE_COMPLAINTS, CATEGORY_LABEL, placeById } from '../lib/seed';
@@ -10,6 +11,7 @@ import { headersFor, pathFor, request, type Ticket, useReceipt } from '../lib/li
 import { EvidenceForm } from './CaseHistory';
 import { takeVoiceEntry, useInterface } from '../lib/interface';
 import { errorText, readPhoto } from '../lib/workflow';
+import IncidentPin from './IncidentPin';
 import lgd from '../../data/lgd_up.json';
 
 const T = {
@@ -53,7 +55,8 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
   const draftKey='triveni-opt-in-draft';
   const [keepDraft,setKeepDraft]=useState(!walkthrough && !!sessionStorage.getItem(draftKey));
   const [text, setText] = useState(walkthrough ? SAMPLE_COMPLAINTS[0].text : sessionStorage.getItem(draftKey)||'');
-  const [gpsStatus,setGpsStatus]=useState('');
+  const [gpsStatus,setGpsStatus]=useState(''),[devicePosition,setDevicePosition]=useState('');
+  function applyPin(pin:string){setLocation(v=>[v.replace(/GPS .*/,'').trim().slice(0,220),pin].filter(Boolean).join(' '));setGpsStatus('Incident position added. You can edit it before submission.');}
   const [attachment,setAttachment]=useState<{file:File;id:string}|null>(null);
   async function attach(t:Ticket){
     if(!attachment)return;
@@ -126,7 +129,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!walkthrough) {
-      if (text.trim()) await live.submit(text.trim(), location.trim(), locationId || null,attachment?attach:undefined);
+      if (text.trim()) await live.submit(text.trim(), location.trim(), locationId || null,attachment?attach:undefined,mode==='emergency');
       return;
     }
     if (text.trim().length < 12) { toast({ tone: 'error', text: 'Describe the problem in at least a few words.' }); return; }
@@ -182,6 +185,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
         </div>
 
         <fieldset disabled={phase !== 'form' || (!walkthrough && (live.busy || !!live.record))} className="mt-7 space-y-5">
+          {!walkthrough&&mode==='emergency'&&<div className="service-card emergency-card"><strong>Emergency report · आपात रिपोर्ट</strong><a href="tel:112">Immediate danger? Call 112</a><p>An officer will review the report. TRIVENI cannot confirm emergency assistance.</p></div>}
           {!walkthrough&&mode==='photo'&&photoOptions}
           {!walkthrough&&<div className="voice-box"><Button id="voice-report" type="button" variant="primary" aria-pressed={listening} onClick={dictate}>{listening?<Square size={21}/>:<Mic size={22}/>} {listening?'Stop dictation':lang==='hi'?'बोलकर शिकायत लिखें':'Speak to TRIVENI'}</Button><p role="status">{voiceStatus||(lang==='hi'?'बोलें या अपनी समस्या नीचे लिखें।':'Speak or type your report below.')}</p></div>}
           <div>
@@ -199,6 +203,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                 )}
               </div>
             </div>
+            {!walkthrough&&<details className="my-2"><summary>Record or upload audio for transcription</summary><AudioCapture onText={v=>{setText(v);setChannel('voice');}}/></details>}
             <textarea id="complaint" required maxLength={4000} lang={lang} value={text} onChange={(e) => { setText(e.target.value); setChannel('text'); }} rows={6}
               className={cx('field resize-y text-[17px] leading-[1.75] min-h-[168px]', lang === 'hi' && 'hi')} />
             {(voiceSim || channel === 'voice') && (
@@ -231,9 +236,9 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                 navigator.geolocation.getCurrentPosition(p=>{
                   const radius=Number.isFinite(p.coords.accuracy)?' (reported accuracy ±'+Math.ceil(p.coords.accuracy)+' m)':'';
                   const coord='GPS '+p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5)+radius;
-                  setLocation(v=>[v.replace(/GPS .*/,'').trim().slice(0,245),coord].filter(Boolean).join(' '));setGpsStatus('Coordinates added. You can edit or remove them before submission.');
+                  setDevicePosition(coord);setGpsStatus('Device position found. Confirm only if the incident is here.');
                 },()=>setGpsStatus('Location unavailable. Enter your address or landmark.'),{timeout:8000});
-              }}>Use my GPS location</Button><p aria-live="polite">{gpsStatus}</p></>}
+              }}>Use my GPS location</Button><p aria-live="polite">{gpsStatus}</p>{devicePosition&&<Button type="button" size="sm" onClick={()=>{applyPin(devicePosition);setDevicePosition('');}}>Use device position as incident site</Button>}<IncidentPin onApply={applyPin}/></>}
               {!walkthrough&&mode!=='photo'&&photoOptions}
               {walkthrough && <p className="mt-1.5 text-[12px] text-faint">Demo places are fictional villages in real districts.</p>}
             </div>
@@ -284,7 +289,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
         </>}
         {live.ticket && live.record && <><p>{live.record.current?.summary}</p>
           {live.record.current?.clarification_question&&<p>{live.record.current.clarification_question}</p>}
-          <a className="underline" href="#history">My complaints · Timeline and feedback</a>
+          <a className="underline" href="#history">My complaints · Timeline and feedback</a>{live.record?.current?.urgency==='P1'&&<p><a href="#history">Open private RELAY consultation in this case</a></p>}
           <details><summary>Add evidence or photo</summary><EvidenceForm path={pathFor(live.ticket)} headers={headersFor(live.ticket)} done={async()=>toast({tone:'success',text:'Evidence saved to your case timeline.'})}/></details></>}
         {!live.record && <><p>After the server saves your report, your case ID appears here. You can then attach a photo or written evidence.</p>
           <label><input type="checkbox" checked={keepDraft} onChange={e=>setKeepDraft(e.target.checked)}/> Save my unsent text in this tab for recovery</label></>}

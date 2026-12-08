@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import RelayRoom from './RelayRoom';
+import { PublicOutcomes } from './Impact';
 import { useInterface, words } from '../lib/interface';
 import { Button } from '../components/ui';
+import { VerificationForm } from './Oversight';
 import { api, headersFor, pathFor, receipts, remember, request, type Ticket } from '../lib/live';
 
 import { dateTime, human, readPhoto, saveFile, type Detail, useTask, useTimelineUpdates } from '../lib/workflow';
@@ -51,7 +54,8 @@ export function RecordView({detail,headers}:{detail:Detail;headers:Record<string
         const response=await fetch(api+'/cases/'+detail.case.id+'/evidence/'+item.id,{headers,cache:'no-store',signal:AbortSignal.timeout(30000)});
         if(!response.ok) throw new Error('Photo unavailable.'); setPhoto(URL.createObjectURL(await response.blob()));
       })}>View photo</button>}</div>)}{photo&&<><img className="max-h-72" src={photo} alt="Submitted case evidence"/><button className="underline" onClick={()=>setPhoto('')}>Close photo</button></>}{task.error&&<p role="alert">{task.error}</p>}</section>
-    <section className="timeline-section"><h3>RELAY · messages and timeline</h3><p className="text-sm text-muted">Case messages and staff interpretation refresh every 20 seconds. Live Agora calling is unavailable.</p>
+    {(detail.case.safety.length>0||d?.urgency==='P1')&&<RelayRoom key={detail.case.id} cid={detail.case.id} headers={headers}/>}
+    <section className="timeline-section"><h3>RELAY · messages and timeline</h3><p className="text-sm text-muted">Case messages and staff interpretation refresh every 20 seconds.</p>
       <ol className="event-stream"><li>{dateTime(detail.case.received)} · Citizen report received</li>{detail.timeline.map(e=><li key={e.id} className="border-l-2 border-line pl-3">
         <strong>{human(e.kind)}</strong> · {e.actor}<p>{e.note}</p>
         {e.translation&&<p>Staff interpretation ({e.translation_language}) · {e.translation}</p>}
@@ -70,7 +74,9 @@ function CitizenCase({ticket}:{ticket:Ticket}){
   const latest=detail?.feedback.find(f=>f.incident_id===detail.case.incident_id&&f.cycle===detail.work.cycle);
   return <article className="panel p-5 space-y-4"><div className="flex flex-wrap justify-between gap-3"><h2 className="break-all">{path.slice(7)}</h2><Button disabled={task.busy} onClick={()=>void task.run(load)}>Refresh timeline</Button></div>
     {task.error&&<p role="alert">{task.error}</p>}{!detail&&task.busy&&<p role="status">Loading record…</p>}
-    {detail&&<><p>Incident status · <strong>{human(detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
+    {detail&&<><p>Incident status · <strong>{human(detail.children?.length?detail.case_status:detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
+      <VerificationForm cid={detail.case.id} headers={headers} history={detail.verification||[]} citizen done={load}/>
+      {detail.children?.length? <section><h3>Department tickets · {human(detail.case_status)}</h3>{detail.children.map(child=><details key={child.id}><summary>{child.category} · {child.department||'Department review'} · {human(child.status)}</summary><CitizenCase ticket={{request_id:child.id.slice(3),token:ticket.token}}/></details>)}</section>:null}
       <RecordView detail={detail} headers={headers}/>
       <details><summary>Add evidence or photo</summary><EvidenceForm path={path} headers={headers} done={load}/></details>
       <form className="space-y-2" onSubmit={e=>{e.preventDefault();void task.run(async()=>{await request(path+'/message',headers,{note});setNote('');await load();});}}>
@@ -116,9 +122,10 @@ export default function CaseHistory({recognitionOnly=false}:{recognitionOnly?:bo
       });}}/></label></div>
     {task.error&&<p role="alert">{task.error}</p>}{ticket?<CitizenCase key={selected} ticket={ticket}/>:<p>No saved complaints in this tab. <a href="#report">Report an issue</a></p>}
     </>}{recognitionOnly&&task.error&&<p role="alert">{task.error} <button className="underline" onClick={()=>void task.run(async()=>setHonours(await request('/recognition',{})))}>Retry</button></p>}
+    {recognitionOnly&&<PublicOutcomes/>}
     {recognitionOnly&&staff&&<a href="#desk" className="quiet-btn">Review verified contributions in the workspace →</a>}
     {recognitionOnly&&!!items.length&&<section className="panel p-4"><h2>My contribution history</h2><Button disabled={task.busy} onClick={()=>void task.run(contributionsInWallet)}>Check verified contributions</Button>
-      {contributions&&<><p>{contributions.length} verified contributions across the receipts in this tab</p>{contributions.map(c=><p className="break-all" key={c.id}>{c.id} · {c.points} points · Verified contributor</p>)}</>}</section>}
+      {contributions&&<><p>{contributions.length} verified contributions across the receipts in this tab</p>{contributions.map(c=><article key={c.id} className="recognition-certificate"><h3>Jan Samman · Certificate of appreciation</h3><p>Verified civic contributor · {c.points} demonstration points</p><p className="break-all">{c.id}</p><small>TRIVENI prototype acknowledgement</small></article>)}{contributions.length>0&&<Button onClick={()=>window.print()}>Print my appreciation certificates</Button>}</>}</section>}
     {recognitionOnly?<section className="service-card"><h2>Jan Samman · district recognition</h2><p>Verified civic contributions shared with consent. Government incentives are proposed.</p>{honours===null?(task.busy?<p>Loading recognition…</p>:null):Object.entries(honours).length?Object.entries(honours).map(([k,v])=><p key={k}>{k} · {v}</p>):<p>No public contributions yet.</p>}</section>:<a className="quiet-btn" href="#samman">Jan Samman · contribution history →</a>}
   </section>;
 }

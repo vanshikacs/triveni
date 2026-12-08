@@ -9,3 +9,6 @@ __pycache__
 test-shots
 .venv/
 server/triveni-fixtures.sqlite3*
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

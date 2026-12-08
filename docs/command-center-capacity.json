@@ -1,0 +1,117 @@
+{
+  "waves": [
+    {
+      "users": 10,
+      "outcomes": {
+        "200": 10
+      },
+      "elapsed_ms": 198,
+      "by_endpoint": {
+        "inbox": {
+          "p50_ms": 96.74,
+          "p95_ms": 101.65
+        },
+        "timeline": {
+          "p50_ms": 109.04,
+          "p95_ms": 110.54
+        },
+        "state": {
+          "p50_ms": 106.01,
+          "p95_ms": 110.44
+        },
+        "intake": {
+          "p50_ms": 119.18,
+          "p95_ms": 193.51
+        }
+      }
+    },
+    {
+      "users": 25,
+      "outcomes": {
+        "200": 25
+      },
+      "elapsed_ms": 361,
+      "by_endpoint": {
+        "inbox": {
+          "p50_ms": 117.62,
+          "p95_ms": 121.5
+        },
+        "timeline": {
+          "p50_ms": 141.9,
+          "p95_ms": 150.46
+        },
+        "state": {
+          "p50_ms": 143.63,
+          "p95_ms": 151.08
+        },
+        "intake": {
+          "p50_ms": 220.36,
+          "p95_ms": 351.4
+        }
+      }
+    },
+    {
+      "users": 50,
+      "outcomes": {
+        "200": 50
+      },
+      "elapsed_ms": 1338,
+      "by_endpoint": {
+        "timeline": {
+          "p50_ms": 908.02,
+          "p95_ms": 1280.16
+        },
+        "inbox": {
+          "p50_ms": 496.2,
+          "p95_ms": 1248.53
+        },
+        "state": {
+          "p50_ms": 972.05,
+          "p95_ms": 1295.77
+        },
+        "intake": {
+          "p50_ms": 849.16,
+          "p95_ms": 1206.98
+        }
+      }
+    },
+    {
+      "users": 100,
+      "outcomes": {
+        "200": 100
+      },
+      "elapsed_ms": 2246,
+      "by_endpoint": {
+        "timeline": {
+          "p50_ms": 1152.73,
+          "p95_ms": 1929.13
+        },
+        "inbox": {
+          "p50_ms": 1044.91,
+          "p95_ms": 1909.21
+        },
+        "state": {
+          "p50_ms": 1077.72,
+          "p95_ms": 1914.93
+        },
+        "intake": {
+          "p50_ms": 1145.95,
+          "p95_ms": 2103.07
+        }
+      }
+    }
+  ],
+  "server_peak_rss_mib": 67.0,
+  "engine": {
+    "p50_ms": 4.51,
+    "p95_ms": 5.78
+  },
+  "rows": 38,
+  "indexed_case_lookup": {
+    "p50_ms": 0.03,
+    "p95_ms": 0.03
+  },
+  "query_plan": "SEARCH triage_cases USING INDEX sqlite_autoindex_triage_cases_1 (id=?)",
+  "restart_verified": true,
+  "restore_verified": true
+}

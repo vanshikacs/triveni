@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from .cases import allowed, audit, connection, desk_areas, staff
+from .cases import allowed, audit, connection, desk_areas, profile, staff
 from .intelligence import ASSETS, desks, features, locations
 from .model import settings
 from .operations import DESKS, Form, work
@@ -31,7 +31,8 @@ def district(location):
 
 def inbox(db,actor):
     groups={}
-    for row in db.execute("SELECT * FROM triage_cases ORDER BY received,id"):
+    for row in db.execute("""SELECT * FROM triage_cases WHERE id NOT IN (SELECT parent FROM active_child_tickets)
+            AND id NOT IN (SELECT child FROM withdrawn_tickets) ORDER BY received,id"""):
         if not allowed(actor,row):
             continue
         d=json.loads(row["current"] or "{}")
@@ -136,7 +137,7 @@ def state(authorization:str=Header(default="")):
                     changed[key][label]+=1
             if rec["previous"].get("category")!=rec["decision"].get("category"):
                 changed["language"][r["lang"] or "unknown"]+=1
-        total=sum(len(g["cases"]) for g in groups)
+        total=db.execute("SELECT count(*) FROM triage_cases WHERE id NOT IN (SELECT child FROM child_tickets)").fetchone()[0]
         verified=sum(g["status"]=="verified" for g in groups)
         counts=db.execute("""SELECT sum(json_extract(current,'$.suggested_department') IS NULL),
                   sum(stage IN ('fallback_review','urgent_review','manual_review')) FROM triage_cases""").fetchone()
@@ -153,7 +154,7 @@ def state(authorization:str=Header(default="")):
 def explorer(q:str=Query("",max_length=90),actor_filter:str=Query("",max_length=80),entity:str=Query("",max_length=90),
              since:float=0,until:float=1e12,before_seq:int=2**62,authorization:str=Header(default="")):
     actor=staff(authorization)
-    scope=actor.split("/")[1] if actor.startswith("desk/") else None
+    scope=actor.split("/")[1] if actor.startswith("desk/") and profile(actor)!="district_administrator" else None
     areas=desk_areas(actor)
     area_json=json.dumps(areas) if areas is not None else None
     with connection() as db:

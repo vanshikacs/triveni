@@ -1,0 +1,308 @@
+import { useEffect, useState } from 'react';
+import { request } from '../lib/live';
+import { human, useTask, type Verification } from '../lib/workflow';
+import { departmentName } from '../lib/vera';
+import performance from '../../docs/product-engine-evaluation.json';
+type Group = {
+  area: string;
+  category: string;
+  incidents: number;
+  case_id: string;
+  department: string;
+  evidence: string[];
+};
+type Inspection = {
+  id: string;
+  department: string;
+  reason: string;
+  revision: number;
+  state: string;
+  findings: string;
+  follow_up: string;
+};
+type Quarterly = { recurrence: Group[]; assignments: Inspection[] };
+type Checks = {
+  queue: { id: string; signals: string[]; state: string; safety: boolean; history: Verification[] }[];
+  matrix: Record<string, number>;
+  metrics: Record<string, number | null>;
+};
+export function VerificationForm({
+  cid,
+  headers,
+  history,
+  done,
+  citizen = false,
+}: {
+  cid: string;
+  headers: Record<string, string>;
+  history: Verification[];
+  done: () => Promise<void>;
+  citizen?: boolean;
+}) {
+  const [state, setState] = useState('needs_verification'),
+    [reason, setReason] = useState(''),
+    task = useTask(),
+    last = history.at(-1);
+  return (
+    <details>
+      <summary>Report verification {last ? '· ' + human(last.state) : ''}</summary>
+      {history.map((v) => (
+        <p key={v.id}>
+          <b>{human(v.state)}</b> · {v.reason}
+        </p>
+      ))}
+      {(!citizen ||
+        (last && ['needs_verification', 'confirmed_bogus', 'inconclusive'].includes(last.state))) && (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void task.run(async () => {
+              await request('/cases/' + cid + '/verification', headers, {
+                state: citizen ? 'appealed' : state,
+                reason,
+                previous: last?.id || 0,
+              });
+              setReason('');
+              await done();
+            });
+          }}
+        >
+          {!citizen && (
+            <label>
+              Verification outcome
+              <select className="field" value={state} onChange={(e) => setState(e.target.value)}>
+                {['needs_verification', 'genuine', 'inconclusive', 'confirmed_bogus'].map((v) => (
+                  <option key={v} value={v}>
+                    {human(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            {citizen ? 'Appeal reason' : 'Evidence and reason'}
+            <textarea
+              className="field"
+              required
+              minLength={5}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <button disabled={task.busy} className="quiet-btn">
+            {citizen ? 'Submit appeal' : 'Record review'}
+          </button>
+        </form>
+      )}
+      {task.error && <p role="alert">{task.error}</p>}
+    </details>
+  );
+}
+export default function Oversight({ token, view }: { token: string; view: string }) {
+  const now = new Date(),
+    [quarter, setQuarter] = useState(now.getUTCFullYear() + '-Q' + (1 + Math.floor(now.getUTCMonth() / 3)));
+  const [data, setData] = useState<Quarterly | null>(null),
+    [checks, setChecks] = useState<Checks | null>(null),
+    [reason, setReason] = useState(''),
+    [follow, setFollow] = useState('');
+  const task = useTask(),
+    h = { Authorization: 'Bearer ' + token };
+  const load = async () => {
+    if (view === 'evaluation') setChecks(await request('/officer/verification', h));
+    else setData(await request('/officer/inspections?quarter=' + encodeURIComponent(quarter), h));
+  };
+  useEffect(() => {
+    setData(null);
+    setChecks(null);
+    if (view === 'evaluation' || /^20\d\d-Q[1-4]$/.test(quarter)) void task.run(load);
+  }, [token, view, quarter]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="citizen-page space-y-4">
+      <div className="eyeline">AI Governance · Drishti</div>
+      <h1>{view === 'evaluation' ? 'AI evaluation & verification' : 'Quarterly inspection'}</h1>
+      <a className="quiet-btn" href="#overview">
+        ← Command center
+      </a>
+      {view === 'evaluation' ? (
+        <>
+          <section className="panel p-5">
+            <h2>Emergency safety evaluation</h2>
+            {[performance.regression, performance.blind].map((d, i) => (
+              <p key={i}>
+                {i ? 'Independent blind set' : 'Regression set'} · {d.deterministic.classification_correct}/
+                {d.deterministic.cases} correctly classified · emergency recall{' '}
+                {100 * d.deterministic.emergency_recall}%
+              </p>
+            ))}
+          </section>
+          {checks && (
+            <>
+              <section className="panel p-5">
+                <h2>Integrity confusion matrix</h2>
+                <p>
+                  Positive class · invalid after authorized review. Only adjudicated cases in your scope are
+                  counted.
+                </p>
+                <div className="metric-grid">
+                  {Object.entries(checks.matrix).map(([k, n]) => (
+                    <article key={k}>
+                      <strong>{n}</strong>
+                      <span>
+                        {
+                          (
+                            {
+                              TP: 'True positive',
+                              FP: 'False positive',
+                              TN: 'True negative',
+                              FN: 'False negative',
+                            } as Record<string, string>
+                          )[k]
+                        }
+                      </span>
+                    </article>
+                  ))}
+                </div>
+                <p>
+                  {Object.entries(checks.metrics)
+                    .map(
+                      ([key, v]) =>
+                        human(key) +
+                        ' · ' +
+                        (v === null ? 'insufficient labels' : (100 * v).toFixed(1) + '%'),
+                    )
+                    .join(' | ')}
+                </p>
+              </section>
+              <section className="panel p-5">
+                <h2>Verification queue</h2>
+                {checks.queue.length ? (
+                  checks.queue.map((r) => (
+                    <article className="p-3" key={r.id}>
+                      <a href={'#orchestrator/' + r.id}>{r.id} →</a>
+                      <p>
+                        {r.signals.join(' · ') || 'Human review'} · {human(r.state)}
+                        {r.safety ? ' · Urgent safety review' : ''}
+                      </p>
+                      <VerificationForm headers={h} history={r.history} cid={r.id} done={load} />
+                    </article>
+                  ))
+                ) : (
+                  <p>No review referrals.</p>
+                )}
+              </section>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <label>
+            Quarter
+            <input
+              className="field"
+              value={quarter}
+              onChange={(e) => setQuarter(e.target.value)}
+              pattern="20[0-9]{2}-Q[1-4]"
+            />
+          </label>
+          <p>
+            Recurring reports identify sites for inspection. Field evidence is required to confirm a physical
+            cause.
+          </p>
+          {data && (
+            <>
+              <section className="panel p-5">
+                <h2>Recurring issues</h2>
+                {!data.recurrence.length && <p>No repeated incident group in this quarter.</p>}
+                {data.recurrence.map((g) => (
+                  <article key={g.case_id}>
+                    <h3>
+                      {g.area} · {g.category}
+                    </h3>
+                    <p>
+                      {g.incidents} independent incidents · {departmentName(g.department)}
+                    </p>
+                    <details>
+                      <summary>Evidence references</summary>
+                      {g.evidence.map((id) => (
+                        <p key={id}>{id}</p>
+                      ))}
+                    </details>
+                    <label>
+                      Inspection objective
+                      <textarea
+                        className="field"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      className="quiet-btn"
+                      disabled={task.busy || reason.length < 5}
+                      onClick={() =>
+                        void task.run(async () => {
+                          await request('/officer/inspections', h, { case_id: g.case_id, quarter, reason });
+                          setReason('');
+                          await load();
+                        })
+                      }
+                    >
+                      Assign inspection
+                    </button>
+                  </article>
+                ))}
+              </section>
+              <section className="panel p-5">
+                <h2>Inspection assignments</h2>
+                {!data.assignments.length && <p>No assignments yet.</p>}
+                {data.assignments.map((v) => (
+                  <article key={v.id}>
+                    <h3>{departmentName(v.department)}</h3>
+                    <p>
+                      {v.reason} · {human(v.state)}
+                    </p>
+                    <p>
+                      {v.findings} {v.follow_up}
+                    </p>
+                    <label>
+                      Observed findings
+                      <textarea
+                        className="field"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Preventive follow-up
+                      <input className="field" value={follow} onChange={(e) => setFollow(e.target.value)} />
+                    </label>
+                    <button
+                      className="quiet-btn"
+                      disabled={task.busy || reason.length < 5 || follow.length < 5}
+                      onClick={() =>
+                        void task.run(async () => {
+                          await request('/officer/inspections/' + v.id, h, {
+                            revision: v.revision,
+                            findings: reason,
+                            follow_up: follow,
+                          });
+                          setReason('');
+                          setFollow('');
+                          await load();
+                        })
+                      }
+                    >
+                      Save findings
+                    </button>
+                  </article>
+                ))}
+              </section>
+            </>
+          )}
+        </>
+      )}
+      {task.error && <p role="alert">{task.error}</p>}
+    </div>
+  );
+}

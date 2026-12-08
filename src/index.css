@@ -7,6 +7,19 @@
 @import "tailwindcss";
 @import "./portal.css";
 
+html[data-theme="dark"] {
+  color-scheme:dark; --cream:#181518;--charcoal:#f6ece6;--muted:#d0c1bb;--stroke:#615452;
+  --color-paper:#181518;--color-surface:#262126;--color-ink:#f8eee7;--color-line:#52484a;
+  --color-line-strong:#877578;--color-muted:#ddcfcb;--color-faint:#c2b2af;--color-indigo:#ffd3df;
+  --color-indigo-wash:#4b2934;--color-indigo-2:#d993a7;
+}
+[data-theme="dark"] .portal-shell {background:#181518;color:#f8eee7}
+[data-theme="dark"] :is(.sidebar,.utility-bar,.bottom-nav,.service-card,.signin-panel,.location-card,.queue-card,.field,.panel,.drawer,.metric-grid article,.intake-shortcuts a,.assist-line,.report-row,.quiet-btn,.notification-dialog,.icon-control,.account-chip,.lang-control,.site-foot,.place-tag,.desk-filters,.assessment-block,.capture-box) {background:#292428;color:#f8eee7;border-color:#5e5054}
+[data-theme="dark"] :is(.rail-nav a,.breadcrumbs,.report-row small,.service-card p,.service-card small,.metric-grid span,.card-link,.profile label,.bottom-nav a,.signin-panel p,.utility-actions button,.eyeline,.pane-heading){color:#eddfd9}
+[data-theme="dark"] :is(.rail-nav a.selected,.bottom-nav a.selected,.service-icon,.queue-card.chosen){background:#4c2935;color:#ffdbe5}
+.recognition-certificate{padding:1rem;border:1px solid var(--stroke);margin-block:.8rem;text-align:center}
+@media print {body:has(.recognition-certificate) * {visibility:hidden} body:has(.recognition-certificate) .recognition-certificate,body:has(.recognition-certificate) .recognition-certificate *{visibility:visible} .recognition-certificate{break-inside:avoid}}
+
 @theme {
   --font-sans: "Mukta", system-ui, sans-serif;
   --font-display: "Martel", Georgia, serif;

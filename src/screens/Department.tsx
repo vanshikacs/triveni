@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { Assistance } from './Assistance';
 import { Button } from '../components/ui';
 import { request } from '../lib/live';
 import { EvidenceForm, RecordView } from './CaseHistory';
@@ -8,15 +9,16 @@ import directory from '../../data/department_directory.json';
 import { FolderKanban, ListFilter, MapPin, Timer, Users, Search, Wand2, ClipboardCheck } from 'lucide-react';
 import { useInterface, words } from '../lib/interface';
 const IncidentMap=lazy(()=>import('./IncidentMap'));
+const Tactical=lazy(()=>import('./Tactical'));
 
 type Incident = Work & {department:string|null;category:string|null;priority:string;area:string|null;district:string|null;location_id:string|null;
   received:number;review_due:number|null;overdue:boolean;cases:string[];summary:string;fallback:string|null};
 const names:Record<string,string> = Object.fromEntries(directory.departments.map(d=>[d.id,d.name]));
-const labels:Record<string,string>={accept:'Accept responsibility',assign:'Assign officer',progress:'Record field progress',transfer:'Transfer department',clarify:'Request information',
+const labels:Record<string,string>={verify:'Verify intake evidence',reject:'Reject with supervisor reason',accept:'Accept responsibility',assign:'Assign officer',progress:'Record field progress',transfer:'Transfer department',clarify:'Request information',
   resolve:'Submit completed repair',escalate:'Escalate for review',approve_brief:'Approve emergency brief',message:'Send case message',reopen:'Reopen complaint'};
-function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:string;reload:()=>Promise<void>;mode:string}) {
+export function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:string;reload:()=>Promise<void>;mode:string}) {
   const {staff,locale}=useInterface();const t=(en:string,hi:string)=>words(locale,en,hi);
-  const [action,setAction]=useState(mode==='relay'?'message':mode==='orchestrator'?'assign':'accept'),[note,setNote]=useState(''),[assignee,setAssignee]=useState('');
+  const [action,setAction]=useState(mode==='brief'&&(detail.case.safety.length||detail.case.current?.urgency==='P1')?'approve_brief':mode==='relay'?'message':mode==='orchestrator'?'assign':'accept'),[note,setNote]=useState(''),[assignee,setAssignee]=useState('');
   const [translated,setTranslated]=useState(''),[lang,setLang]=useState('en'),[desk,setDesk]=useState('');
   const [source,setSource]=useState(''),[interpretation,setInterpretation]=useState('');
   const [proof,setProof]=useState(''),[contribution,setContribution]=useState(''),[reason,setReason]=useState('');
@@ -25,7 +27,7 @@ function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:string;
   const isUrgent=detail.case.safety.length>0||detail.case.current?.urgency==='P1';
   const eligible=directory.departments.filter(d=>d.id!==detail.case.current?.suggested_department&&d.jurisdictions.some(j=>
     (directory.jurisdictions as Record<string,string[]>)[j].includes(detail.case.location_id||'')));
-  const actionHindi:Record<string,string>={accept:'ज़िम्मेदारी स्वीकार करें',assign:'अधिकारी नियुक्त करें',progress:'प्रगति दर्ज करें',transfer:'विभाग बदलें',clarify:'स्पष्टीकरण माँगें',resolve:'मरम्मत पूरी दर्ज करें',escalate:'उच्च अधिकारी को भेजें',approve_brief:'आपात विवरण सत्यापित करें',message:'संदेश भेजें',reopen:'शिकायत फिर खोलें'};
+  const actionHindi:Record<string,string>={verify:'साक्ष्य सत्यापित करें',reject:'कारण सहित अस्वीकार करें',accept:'ज़िम्मेदारी स्वीकार करें',assign:'अधिकारी नियुक्त करें',progress:'प्रगति दर्ज करें',transfer:'विभाग बदलें',clarify:'स्पष्टीकरण माँगें',resolve:'मरम्मत पूरी दर्ज करें',escalate:'उच्च अधिकारी को भेजें',approve_brief:'आपात विवरण सत्यापित करें',message:'संदेश भेजें',reopen:'शिकायत फिर खोलें'};
   const selectedDesk=eligible.find(d=>d.id===desk);
   const [category,setCategory]=useState('');
   return <aside className="panel action-panel p-4 space-y-3 self-start">
@@ -38,7 +40,7 @@ function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:string;
         ...(action==='resolve'?{evidence_id:proof}:{}),...(action==='transfer'?{department:desk,category:category||selectedDesk?.issue_categories[0]}:{}),
         ...(translated?{translated,target_language:lang}:{})});setNote('');setTranslated('');await reload();
     });}}>
-      <label>{t('Incident action','कार्रवाई चुनें')}<select className="field" value={action} onChange={e=>setAction(e.target.value)}>{Object.entries(labels).filter(([k])=>(isUrgent||k!=='approve_brief')&&(k!=='reopen'||['verified','awaiting_feedback'].includes(detail.work.status))).map(([k,v])=><option key={k} value={k}>{t(v,actionHindi[k])}</option>)}</select></label>
+      <label>{t('Incident action','कार्रवाई चुनें')}<select className="field" value={action} onChange={e=>setAction(e.target.value)}>{Object.entries(labels).filter(([k])=>(isUrgent||k!=='approve_brief')&&(k!=='reopen'||['verified','awaiting_feedback','rejected'].includes(detail.work.status))).map(([k,v])=><option key={k} value={k}>{t(v,actionHindi[k])}</option>)}</select></label>
       {['assign','accept'].includes(action)&&<label>{t('Responsible officer or team','ज़िम्मेदार अधिकारी या टीम')}<input className="field" minLength={2} maxLength={60} required={action==='assign'} value={assignee} onChange={e=>setAssignee(e.target.value)}/></label>}
       {action==='transfer'&&<><label>{t('Receiving department','प्राप्तकर्ता विभाग')}<select className="field" required value={desk} onChange={e=>{setDesk(e.target.value);setCategory('');}}><option value="">Choose eligible desk</option>{eligible.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         {selectedDesk&&<label>Transferred category<select className="field" value={category||selectedDesk.issue_categories[0]} onChange={e=>setCategory(e.target.value)}>{selectedDesk.issue_categories.map(c=><option key={c}>{c}</option>)}</select></label>}</>}
@@ -70,6 +72,7 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
   const [q,setQ]=useState(''),[queue,setQueue]=useState(mode==='priority'?'priority':''),[region,setRegion]=useState(''),[department,setDepartment]=useState(''),[area,setArea]=useState('');
   const task=useTask();
   const [now,setNow]=useState(()=>Date.now()/1000);
+  const [categoryFilter,setCategoryFilter]=useState(''),[severity,setSeverity]=useState(''),[table,setTable]=useState(false);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()/1000),30000);return ()=>window.clearInterval(timer);},[]);
   const fetchDetail=async(id:string,t=token)=>setDetail(await request<Detail>('/cases/'+id+'/timeline',{Authorization:'Bearer '+t}));
   async function load(t=token) {
@@ -80,7 +83,7 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
   }
   useEffect(()=>{void task.run(()=>load());},[token,initialCase]); // eslint-disable-line react-hooks/exhaustive-deps
   useTimelineUpdates(detail?.case.id,{Authorization:'Bearer '+token},setDetail);
-  const filtered=rows.filter(r=>(!area||r.location_id===area)&&(!region||r.district===region)&&(!department||r.department===department)&&
+  const filtered=rows.filter(r=>(!categoryFilter||r.category===categoryFilter)&&(!severity||r.priority===severity)&&(!area||r.location_id===area)&&(!region||r.district===region)&&(!department||r.department===department)&&
     (!queue||r.status===queue||queue==='priority'&&r.priority==='P1'||queue==='overdue'&&r.overdue&&!r.first_review||queue==='unassigned'&&!r.assignee)&&
     [r.incident_id,r.summary,r.area,r.department,...r.cases].join(' ').toLowerCase().includes(q.toLowerCase()));
   const selected=filtered.find(r=>r.incident_id===detail?.case.incident_id);
@@ -88,11 +91,16 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
   return <section className="ops desk-page"><div className="page-title"><div><div className="eyeline"><span className="mini-rule"/>OPERATIONS</div><h1>{titles[mode]}</h1></div>
     <button className="quiet-btn" disabled={task.busy} onClick={()=>void task.run(()=>load())}><FolderKanban size={17}/>{t('Refresh inbox','इनबॉक्स रीफ़्रेश करें')}</button></div>
     <div className="desk-filters"><label><span><Search size={14}/>{t('Search','खोजें')}</span><input className="field" placeholder="Landmark, case or incident" value={q} onChange={e=>setQ(e.target.value)}/></label>
-      <label>{t('Queue','कतार')}<select className="field" value={queue} onChange={e=>setQueue(e.target.value)}><option value="">All incidents</option>{['new','unassigned','assigned','priority','overdue','in_progress','escalated','awaiting_feedback','reopened','verified'].map(v=><option value={v} key={v}>{human(v)}</option>)}</select></label>
+      <label>{t('Queue','कतार')}<select className="field" value={queue} onChange={e=>setQueue(e.target.value)}><option value="">All incidents</option>{['new','clarification_required','transferred','intake_verified','rejected','unassigned','assigned','priority','overdue','in_progress','escalated','awaiting_feedback','reopened','verified'].map(v=><option value={v} key={v}>{human(v)}</option>)}</select></label>
       <label>{t('District','जिला')}<select className="field" value={region} onChange={e=>setRegion(e.target.value)}><option value="">All districts</option>{[...new Set(rows.map(r=>r.district).filter(Boolean))].map(v=><option key={v}>{v}</option>)}</select></label>
       <label>{t('Jurisdiction','क्षेत्र')}<select className="field" value={area} onChange={e=>setArea(e.target.value)}><option value="">All areas</option>{[...new Map(rows.filter(r=>r.location_id).map(r=>[r.location_id,r.area])).entries()].map(([id,name])=><option value={id!} key={id}>{name}</option>)}</select></label>
       <label>{t('Department','विभाग')}<select className="field" value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All accessible desks</option>{[...new Set(rows.map(r=>r.department).filter(Boolean))].map(v=><option key={v} value={v!}>{names[v!]}</option>)}</select></label>
       </div>
+    <Assistance token={token} cid={detail?.case.id} location={detail?.case.location_id}/>
+    <details><summary>Category, severity and table view</summary><label>Issue category<select className="field" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{[...new Set(rows.map(r=>r.category).filter(Boolean))].map(c=><option key={c} value={c!}>{c}</option>)}</select></label>
+    <label>Severity band<select className="field" value={severity} onChange={e=>setSeverity(e.target.value)}><option value="">All priorities</option>{['P1','P2','P3','P4'].map(p=><option key={p}>{p}</option>)}</select></label>
+    <label><input type="checkbox" checked={table} onChange={e=>setTable(e.target.checked)}/> Show incident table</label>
+    {table&&<table><thead><tr><th>Priority</th><th>District</th><th>Category</th><th>Status</th></tr></thead><tbody>{filtered.map(r=><tr key={r.incident_id}><td>{r.priority}</td><td>{r.district}</td><td><button onClick={()=>void task.run(()=>fetchDetail(r.cases[0]))}>{r.category||'Review'}</button></td><td>{human(r.status)}</td></tr>)}</tbody></table>}</details>
     <div className="work-panes">
       <div className="queue-pane panel"><h2 className="pane-heading"><ListFilter size={18}/>{t('Priority queue','प्राथमिकता कतार')} <b>{filtered.length}</b></h2>{!filtered.length&&<p>No incidents match these filters.</p>}
       {filtered.map(r=><button disabled={task.busy} key={r.incident_id} className={'queue-card '+(selected===r?'chosen':'')} onClick={()=>void task.run(()=>fetchDetail(r.cases[0]))}>
@@ -102,6 +110,7 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
         <p className="break-all text-sm">{selected.incident_id}</p><p>First desk review · {selected.first_review?dateTime(selected.first_review):selected.review_due?(selected.review_due<now?'Overdue':'Due')+' '+dateTime(selected.review_due)+' ('+Math.ceil(Math.abs(selected.review_due-now)/3600)+'h '+(selected.review_due<now?'past due':'remaining')+')':'SLA unavailable'}</p>
         <label>{t('Linked citizen case','संबंधित शिकायत')}<select className="field" value={detail.case.id} onChange={e=>void task.run(()=>fetchDetail(e.target.value))}>{selected.cases.map(id=><option key={id}>{id}</option>)}</select></label>
         {mode==='map'&&<Suspense fallback={<p>Loading map controls…</p>}><IncidentMap key={detail.case.id} detail={detail}/></Suspense>}
+        {mode==='map'&&<Suspense fallback={null}><Tactical token={token} cid={detail.case.id} visible={filtered.map(r=>r.incident_id)}/></Suspense>}
         {mode!=='map'&&<a className="review-link" href={'#map/'+detail.case.id}><MapPin size={15}/>View location on map</a>}
         <RecordView key={detail.case.id} detail={detail} headers={{Authorization:'Bearer '+token}}/>
         </div><IncidentActions key={detail.case.id} detail={detail} token={token} mode={mode} reload={load}/></>:<p>Select an incident to inspect its cases.</p>}

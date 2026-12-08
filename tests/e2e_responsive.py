@@ -60,14 +60,15 @@ def check(url,db,officer,reviewer):
         page.get_by_label("Department or staff access token").fill(reviewer)
         page.get_by_role("button",name="Open workspace").click()
         expect(page.get_by_role("button",name="Load OpenStreetMap")).to_be_visible()
-        page.route("https://www.openstreetmap.org/export/embed.html*",lambda route:route.abort())
+        page.route("https://tile.openstreetmap.org/**",lambda route:route.abort())
         page.get_by_role("button",name="Load OpenStreetMap").click()
-        expect(page.locator("iframe[title='OpenStreetMap incident area']")).to_have_attribute("src",re.compile("marker=26.85%2C80.95"))
-        expect(page.get_by_text("If map tiles are unavailable",exact=False)).to_be_visible()
+        expect(page.get_by_label("Tactical incident map")).to_be_visible()
+        expect(page.locator(".vera-marker")).to_have_count(1)
+        expect(page.get_by_text("Street tiles unavailable.",exact=False)).to_be_visible()
         secure={"overview":".metric-grid","command":"main fieldset","priority":".queue-card","desk":".action-panel",
                 "orchestrator":".action-panel","relay":".timeline-section","updates":".event-stream",
                 "map":".location-card","authorities":".authority-grid","audit":"main input[type=datetime-local]",
-                "reports":".metric-grid","state":"main .panel","samman":"main .service-card","health":".authority-grid"}
+                "reports":".v-table-scroll","state":"main .panel","samman":"main .service-card","health":".authority-grid"}
         for width in WIDTHS:
             page.set_viewport_size({"width":width,"height":850})
             for key,selector in secure.items():
