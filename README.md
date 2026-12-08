@@ -1,12 +1,28 @@
 # TRIVENI AI · Team SheCodes
 
-## Open the command center
+[9 December integration report and 38 release checks](docs/INTEGRATION_RELEASE.md) · [Open the citizen incident and department map](http://localhost:5174/#locations)
 
-The [VERA exercise](http://localhost:5173/#vera/overview) opens all nine screenshot views with six fictional Lucknow incidents. The [staff command center](http://localhost:5173/#overview) reads the signed-in user's cases. The [citizen portal](http://localhost:5173/#home), [JanVaani channel exercise](http://localhost:5173/#janvaani) and [guided jury](http://localhost:5173/#jury) share the same application. For a single-process production build, use the same hash routes on port 8000.
+## Open TRIVENI AI
 
-Use the profile menu to sign in from the exercise. Signed-in staff can open Vibhag Connect, inspection assignments, RELAY, AI evaluation and system health from **More workspaces**. The [feature inventory](FEATURE_COMPLETION.md) records provider dependencies and outstanding work.
+Use the citizen portal to report an issue, follow a receipt, open its map, or exchange messages. Staff sign in to the department overview using the same shell. The guided jury includes a clearly labelled fictional incident workspace. [Citizen portal](http://localhost:5173/#home) · [Department overview](http://localhost:5173/#overview) · [Guided jury](http://localhost:5173/#jury)
 
-Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the five guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
+Private text, photos, audio replies and authorized voice/video sessions are available under **Messages**. **Assigned Incidents** includes casework and officer corrections. **Performance and Analytics** includes quarterly inspections, AI evaluation and state-level analysis. **Reports and Audit** includes the scoped incident register and audit history.
+
+### Incident Map
+
+Citizens and staff share **Incidents**, **Heatmap** and **Departments**. Citizens can select a receipt or browse approximate civic areas. A public area needs three distinct routine incidents after filtering. Staff see incidents within their casework permissions. Submitted repairs move to history while awaiting confirmation. Reopening restores them to the active view.
+
+On the staff **Overview**, select a map incident to see its operational timeline. **Open full incident map** carries that case into the dedicated map. The department directory is also available to desks with an empty incident queue.
+
+Select an incident to see the listed offices of its primary and acknowledged supporting desks. Each distance is measured from the reported pin to an office for that desk in the same LGD area. An office listed in discovery can be nearby without having a case assignment. For discovery, choose a map pin or allow **My location** to sort the list. Fictional offices carry exercise labels. The bundled public directory starts with the SGPGIMS patient registration location in Lucknow. [Office source and contact provenance](data/public_offices.json)
+
+The heatmap uses distinct incidents, linked complaint volume or severity weights. Sliders affect the display. Hotspot counts, lifecycle and dates come from the case database. Staff can open the existing quarterly inspections view from the hotspot panel. Dates follow the Uttar Pradesh calendar.
+
+The map requests attributed tiles for the current viewport. Public OSM tiles have best-effort availability. Configure an appropriate tile service with `VITE_OSM_TILE_URL` for larger deployments. The list, office details and distances also work when tiles are unavailable. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+
+Run `python tests/e2e_geography.py` after building the frontend to exercise both map roles against a temporary database. Set `TRIVENI_TEST_BROWSER` to the installed Playwright browser channel if needed. Browser checks intercept tile requests locally.
+
+Run the combined application locally on port 8000. The homepage opens citizen intake, private complaint tracking, Jan Samman and the guided jury exercises. Officers sign in using their assigned private credential. The [deployment guide](DEPLOYMENT.md) contains the build, seed, start and backup commands.
 
 | Release guide | Contents |
 |---|---|
@@ -14,7 +30,7 @@ Run the combined application locally on port 8000. The homepage opens citizen in
 | [Architecture](ARCHITECTURE.md) | Case ownership, safety, routing, evidence, rooms, persistence and cost |
 | [AI evaluation](AI_EVALUATION.md) | Endpoint results, multilingual errors, latency and reproducibility |
 | [Security](SECURITY.md) | Roles, private receipts, cryptographic boundaries and deployment controls |
-| [Jury guide](JURY_DEMO.md) | Five isolated interactive exercises, public outcomes and pilot proposition |
+| [Jury guide](JURY_DEMO.md) | Four-minute recording, populated fictional rankings and local Hindi/English speech |
 
 **Every voice matters. Every incident finds its way.**
 
@@ -26,6 +42,10 @@ It demonstrates one idea: **many fragmented citizen complaints → one proposed 
 > The sample catalog and walkthrough contain synthetic reports. Citizen submissions and staff decisions in the Phase 2 workflow are persisted in the backend. Department mappings and SLAs are demonstration policies. Only a caller using 112 can initiate an official emergency call through this interface.
 
 ## Run the operational MVP
+
+The [jury release report](docs/JURY_RELEASE_REVIEW.md) includes the screenshot comparison, current regression counts, evaluation limits and deployment status. Open the [populated jury workspace](http://localhost:5174/#samman) after starting the [recording launcher](JURY_DEMO.md).
+
+The [premium release review](docs/PREMIUM_RELEASE_REVIEW.md) records the regional intake, rankings, regression results and Railway release decision. The [local workflow review](docs/LOCAL_WORKFLOW_REVIEW.md) covers the citizen-to-department journey, acceptance results, evaluation misses and integration settings.
 
 The [final QA report](docs/QA_REPORT.md) records the tested build, failure recovery and capacity measurements. The [feature matrix](docs/FEATURE_AUDIT.md), [deployment and rollback guide](docs/DEPLOYMENT.md) and [hackathon demonstration](docs/DEMO_SCRIPT.md) cover release and presentation.
 
@@ -209,11 +229,11 @@ server/model.py       validated provider adapters
 
 Design: Martel (display) and Mukta (text), both with full Devanagari support; warm ivory surfaces, ink text, deep teal, restrained saffron. The mark is three streams meeting at one point: the confluence that gives TRIVENI its name.
 
-## Citizen app and command center
+## Citizen and department workspaces
 
 The home screen opens the microphone, text entry or photo reporting. On phones the bottom bar links to Home, Report, Track, Samman and Profile. The Profile screen includes Android installation guidance. Use HTTPS on a device or localhost for service workers, GPS and microphone permissions.
 
-Staff sign in once per page session. The sidebar uses the role returned by the API. The department workspace connects the priority queue, incident intelligence and action center. Map View opens the selected case’s citizen-shared coordinates on request. Cases without GPS show their stored jurisdiction and a regional overview. Audit Logs, Live Updates and Reports use the authorized server scope.
+Staff sign in once per page session. The sidebar uses the role returned by the API. The department workspace connects the priority queue, incident intelligence and action center. Map View opens the selected case’s citizen-shared coordinates on request. Cases without GPS show their stored jurisdiction and a regional overview. Messages, Reports and Audit use the authorized server scope.
 
 The production build generates a service worker with an exact list of public static assets. Offline navigation opens a recovery page with a private, opt-in text draft and official assistance links. API calls, authenticated media and submitted reports use the network. Uploads and submissions need a server acknowledgment. The synthetic data and classification engine are unchanged by this interface update.
 

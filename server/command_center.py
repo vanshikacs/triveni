@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter, Header
 from .cases import connection, row_for, staff, scoped
 from .governance import inbox
-from .observations import pin, reports
+from .observations import pin, reports, affected_count
 from .operations import ticket_detail
 
 router = APIRouter(prefix="/api/officer/command-center")
@@ -17,6 +17,8 @@ def overview(authorization: str = Header(default="")):
     now = time.time()
     with connection() as db:
         rows = inbox(db, actor)
+        from collections import Counter
+        counts=Counter((r["location_id"],r["category"]) for r in rows if r["location_id"] and r["category"] and r["received"]>=now-90*86400)
         for item in rows:
             cid = item["cases"][0]
             case = row_for(db, cid)
@@ -34,6 +36,21 @@ def overview(authorization: str = Header(default="")):
             if len(item["cases"])>1:
                 score+=min(5,len(item["cases"])-1)
                 reasons.append("Linked citizen reports")
+            prior=counts.get((item["location_id"],item["category"]),0)-int(item["received"]>=now-90*86400)
+            if prior>0:
+                score+=min(3,prior)
+                reasons.append(f"{prior} other incidents in this area and category in 90 days")
+            row_ids=item["cases"]
+            peer_rows=[case]+[row_for(db,linked) for linked in row_ids[1:]]
+            count=max((affected_count(x["text"]) or 0 for x in peer_rows),default=0)
+            if count:
+                score+=min(4,count)
+                reasons.append(f"{count} people reported in a single observation")
+            checked=db.execute("""SELECT 1 FROM case_shared_evidence WHERE case_id=?
+                                   UNION ALL SELECT 1 FROM case_recognition WHERE case_id=? LIMIT 1""",(cid,cid)).fetchone()
+            if checked:
+                score+=2
+                reasons.append("Reviewed supporting evidence")
             if item["status"]=="escalated":
                 score+=4
                 reasons.append("Officer escalation")
@@ -43,8 +60,14 @@ def overview(authorization: str = Header(default="")):
                 end=db.execute("""SELECT max(at) FROM triage_log WHERE action='status_updated'
                    AND json_extract(payload,'$.entity_id')=? AND json_extract(payload,'$.decision')='verified'""",
                    (item["incident_id"],)).fetchone()[0]
-            item.update(priority_score=score,ranking_reasons=reasons,completed_at=end,
-                        address=case["location_label"] or item["area"], pin=pin(case["location_label"]),
+            ack=db.execute("SELECT min(at) FROM case_events WHERE case_id=? AND kind='assignment_accepted'",(cid,)).fetchone()[0]
+            located=next((x for x in peer_rows if pin(x["location_label"])),case)
+            collision=any("road_collision" in json.loads(x["safety"]) for x in peer_rows)
+            item.update(map_category="accident" if collision else ("medical emergency" if item["priority"]=="P1" and item["category"]=="health" else item["category"]),
+                        acknowledged_at=ack,acknowledgement_minutes=round(max(0,ack-item["received"])/60) if ack else None,
+                        age_minutes=int(max(0,now-item["received"])/60),review_remaining_minutes=int((item["review_due"]-now)//60) if item["review_due"] else None,
+                        priority_score=score,ranking_reasons=reasons,completed_at=end,
+                        address=located["location_label"] or item["area"], pin=pin(located["location_label"]),
                         uncertain=bool(assessment.get("uncertainty") or not assessment or item["fallback"]),
                         members=room["members"] if room else 0, room_open=bool(room))
         return {"incidents": rows, "as_of": now}

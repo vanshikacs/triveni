@@ -4,7 +4,7 @@ import io
 import httpx
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
-from e2e_phase2 import run_browser
+from e2e_phase2 import register_report, run_browser
 
 
 def check(url,db,officer,reviewer):
@@ -22,7 +22,7 @@ def check(url,db,officer,reviewer):
         image=io.BytesIO()
         Image.new("RGB",(16,16),"teal").save(image,"PNG")
         citizen.get_by_label("Attach a photo",exact=False).set_input_files({"name":"pipe.png","mimeType":"image/png","buffer":image.getvalue()})
-        citizen.get_by_role("button",name="शिकायत भेजें").click()
+        register_report(citizen)
         expect(citizen.get_by_text("Limited rules fallback",exact=False)).to_be_visible()
         citizen.get_by_text("Add evidence or photo",exact=True).click()
         citizen.get_by_label("Evidence description").fill("Blue gate marker on the pipe.")

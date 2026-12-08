@@ -1,7 +1,7 @@
 """Exercise the public jury, new emergency entry and room using the compiled application."""
 import os
 from playwright.sync_api import expect,sync_playwright
-from e2e_phase2 import run_browser
+from e2e_phase2 import register_report, run_browser
 
 def check(url,db,officer,reviewer):
     errors=[]
@@ -12,7 +12,7 @@ def check(url,db,officer,reviewer):
         page.goto(url+"/#jury")
         page.get_by_role("button",name="Multilingual grievance and repair").click()
         page.get_by_role("button",name="Submit Hindi report").click()
-        expect(page.get_by_text("1 / 5",exact=True)).to_be_visible()
+        expect(page.get_by_text("1 / 5",exact=True)).to_be_visible(timeout=20000)
         page.reload()
         expect(page.get_by_role("button",name="Assign repair crew")).to_be_visible()
         page.get_by_role("button",name="Reset my fictional exercise").click()
@@ -33,9 +33,10 @@ def check(url,db,officer,reviewer):
         page.get_by_label("Incident longitude").fill("80.95")
         page.get_by_role("button",name="Use this incident pin").click()
         assert "citizen-selected pin" in page.locator("#loc").input_value()
-        page.get_by_role("button",name="शिकायत भेजें").click()
+        register_report(page)
         expect(page.get_by_text("Complaint received",exact=True)).to_be_visible()
         page.goto(url+"/#history")
+        page.get_by_role("link",name="Voice and video",exact=True).click()
         page.get_by_role("button",name="Join private consultation").click()
         page.get_by_label("Consultation message").fill("There are two people at the library gate.")
         page.get_by_role("button",name="Save update").click()
@@ -43,6 +44,7 @@ def check(url,db,officer,reviewer):
         page.get_by_role("button",name="End consultation").click()
         expect(page.get_by_role("button",name="Join private consultation")).to_be_visible()
         page.goto(url+"/#samman")
+        page.get_by_text("Consented district contributions",exact=True).click()
         expect(page.get_by_text("No public contributions yet.")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors,errors

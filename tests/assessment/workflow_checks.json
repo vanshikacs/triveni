@@ -1,0 +1,66 @@
+{
+  "splitting": [
+    {
+      "id": "The water main has burst",
+      "text": "The water main has burst; streetlight number eight is broken.",
+      "positive": true
+    },
+    {
+      "id": "The road surface is dama",
+      "text": "The road surface is damaged because the pipe burst.",
+      "positive": false
+    },
+    {
+      "id": "The transformer has fail",
+      "text": "The transformer has failed. The school roof leaks.",
+      "positive": true
+    },
+    {
+      "id": "Two potholes behind the ",
+      "text": "Two potholes behind the market.",
+      "positive": false
+    },
+    {
+      "id": "Road accident. The stree",
+      "text": "Road accident. The streetlight was broken in the collision.",
+      "positive": false
+    },
+    {
+      "id": "Rubbish covers the plaza",
+      "text": "Rubbish covers the plaza. At the library the lights do not work.",
+      "positive": true
+    }
+  ],
+  "integrity": [
+    {
+      "id": "Buy promotion https://a.",
+      "text": "Buy promotion https://a.example https://b.example https://c.example",
+      "positive": true
+    },
+    {
+      "id": "A pipe leaks beside the ",
+      "text": "A pipe leaks beside the library entrance.",
+      "positive": false
+    },
+    {
+      "id": "I deliberately invented ",
+      "text": "I deliberately invented this complaint for points.",
+      "positive": true
+    },
+    {
+      "id": "I am unsure which desk h",
+      "text": "I am unsure which desk handles this repair.",
+      "positive": false
+    },
+    {
+      "id": "Rain damaged our roof; p",
+      "text": "Rain damaged our roof; photos at https://repair.example",
+      "positive": false
+    },
+    {
+      "id": "Another promo: discount ",
+      "text": "Another promo: discount https://one.example https://two.example https://three.example",
+      "positive": true
+    }
+  ]
+}

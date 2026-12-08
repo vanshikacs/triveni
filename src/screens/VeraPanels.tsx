@@ -250,7 +250,9 @@ export function Triage({
     </section>
   );
 }
-export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
+export function Overview({ rows, link, children, mapCaseId }: {
+  rows: Incident[]; link: LinkTo; children?: ReactNode; mapCaseId?: string;
+}) {
   const ordered = [...rows].sort(compare),
     reviews = rows.filter((r) => r.first_review !== null),
     active = rows.filter((r) => !resolved(r));
@@ -261,14 +263,14 @@ export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
   const shortcuts: [Section, string, string, string, LucideIcon][] = [
     [
       'priority',
-      '01 · INCIDENTS',
+      'INCIDENTS',
       'Priority Incident Queue',
       active.length + ' active · Filter & review',
       AlertTriangle,
     ],
-    ['orchestrator', '02 · ORCHESTRATOR', 'Response Orchestrator', 'Triage, routing & briefing', Radio],
-    ['updates', '03 · LIVE UPDATES', 'Live Incident Updates', 'Two-way incident feed', Activity],
-    ['map', '05 · MAP VIEW', 'Tactical Response Map', 'Locations & verified resources', MapPin],
+    ['orchestrator', 'COORDINATION', 'Response Orchestrator', 'Triage, routing & briefing', Radio],
+    ['updates', 'MESSAGES', 'Incident conversations', 'Department and citizen updates', Activity],
+    ['map', 'LOCATIONS', children ? 'Open full incident map' : 'Tactical Response Map', 'Locations & verified resources', MapPin],
   ];
   return (
     <>
@@ -288,16 +290,17 @@ export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
           ],
           ['Avg first response', first, 'Receipt to first staff review', Clock3],
           [
-            'Risk confidence',
-            rows.length ? (rows.some((r) => r.uncertain) ? 'Review' : 'Unrated') : '—',
-            rows.filter((r) => r.uncertain).length + ' flagged for verification',
+            'Awaiting verification',
+            String(rows.filter((r) => r.uncertain).length),
+            'Incidents flagged for human review',
             Sparkles,
           ],
         ]}
       />
+      <div className="v-panel overview-outcomes"><strong>{active.filter(r=>r.status==='new').length} new cases</strong><strong>{active.filter(r=>r.status==='in_progress').length} in progress</strong><strong>{active.filter(r=>r.overdue&&!r.first_review).length} overdue first reviews</strong><span>Demonstration SLA</span><strong>{active.filter(r=>r.status==='reopened').length} reopened</strong><strong>{active.filter(r=>r.status==='clarification_required').length} awaiting clarification</strong><strong>{active.filter(r=>!r.first_review&&r.review_due&&r.review_due>Date.now()/1000&&r.review_due<Date.now()/1000+3600).length} due within one hour</strong><strong>{rows.filter(resolved).length} verified repairs</strong><a href={link('analytics')}>View performance →</a><a href={link('updates')}>Recent department updates →</a></div>
       <div className="v-shortcuts">
         {shortcuts.map(([key, num, title, hint, Icon]) => (
-          <a key={key} href={link(key)}>
+          <a key={key} href={link(key, key === 'map' && children ? mapCaseId : undefined)}>
             <span className="v-short-icon">
               <Icon size={18} />
             </span>
@@ -308,6 +311,7 @@ export function Overview({ rows, link }: { rows: Incident[]; link: LinkTo }) {
           </a>
         ))}
       </div>
+      {children}
       <Triage r={ordered[0]} link={link} />
       <div className="v-columns">
         <Panel

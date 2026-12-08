@@ -1,3 +1,4 @@
+import QualityReview from './QualityReview';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Assistance } from './Assistance';
 import { Button } from '../components/ui';
@@ -8,10 +9,9 @@ import directory from '../../data/department_directory.json';
 
 import { FolderKanban, ListFilter, MapPin, Timer, Users, Search, Wand2, ClipboardCheck } from 'lucide-react';
 import { useInterface, words } from '../lib/interface';
-const IncidentMap=lazy(()=>import('./IncidentMap'));
 const Tactical=lazy(()=>import('./Tactical'));
 
-type Incident = Work & {department:string|null;category:string|null;priority:string;area:string|null;district:string|null;location_id:string|null;
+type Incident = Work & {pending_verification:boolean;department_messages:number;department:string|null;category:string|null;priority:string;area:string|null;district:string|null;location_id:string|null;
   received:number;review_due:number|null;overdue:boolean;cases:string[];summary:string;fallback:string|null};
 const names:Record<string,string> = Object.fromEntries(directory.departments.map(d=>[d.id,d.name]));
 const labels:Record<string,string>={verify:'Verify intake evidence',reject:'Reject with supervisor reason',accept:'Accept responsibility',assign:'Assign officer',progress:'Record field progress',transfer:'Transfer department',clarify:'Request information',
@@ -63,6 +63,7 @@ export function IncidentActions({detail,token,reload,mode}:{detail:Detail;token:
       <label>Useful citizen evidence<select className="field" required value={contribution} onChange={e=>setContribution(e.target.value)}><option value="">Choose evidence</option>{detail.evidence.filter(e=>e.actor==='citizen').map(e=><option value={e.id} key={e.id}>{e.caption}</option>)}</select></label>
       <label>Verification reason<input className="field" required minLength={5} value={reason} onChange={e=>setReason(e.target.value)}/></label><Button disabled={task.busy}>Approve contribution (reviewer)</Button></form></details>}
     {!!detail.feedback.length&&<button className="quiet-btn" onClick={()=>{const feedback=document.getElementById('case-feedback');feedback?.focus();feedback?.scrollIntoView({block:'center'});}}>Review citizen feedback ({detail.feedback.length})</button>}
+    {staff?.role==='reviewer'&&!isUrgent&&detail.work.status==='verified'&&<QualityReview key={detail.case.id+detail.work.cycle} cid={detail.case.id} cycle={detail.work.cycle} token={token}/>}
     {detail.recognition&&<p>Verified contribution · {detail.recognition.points} points</p>}{task.error&&<p role="alert">{task.error}</p>}
   </aside>;
 }
@@ -78,20 +79,20 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
   async function load(t=token) {
     const list=await request<Incident[]>('/officer/incidents',{Authorization:'Bearer '+t});setRows(list);
     const accessible=list.flatMap(r=>r.cases),wanted=detail?.case.id||initialCase||'';
-    const id=accessible.includes(wanted)?wanted:(mode==='priority'?list.find(r=>r.priority==='P1'):list[0])?.cases[0];
+    const id=wanted?(accessible.includes(wanted)?wanted:list.find(r=>r.incident_id===wanted)?.cases[0]):(mode==='priority'?list.find(r=>r.priority==='P1'):list[0])?.cases[0];
     if(id) await fetchDetail(id,t);else setDetail(null);
   }
   useEffect(()=>{void task.run(()=>load());},[token,initialCase]); // eslint-disable-line react-hooks/exhaustive-deps
   useTimelineUpdates(detail?.case.id,{Authorization:'Bearer '+token},setDetail);
   const filtered=rows.filter(r=>(!categoryFilter||r.category===categoryFilter)&&(!severity||r.priority===severity)&&(!area||r.location_id===area)&&(!region||r.district===region)&&(!department||r.department===department)&&
-    (!queue||r.status===queue||queue==='priority'&&r.priority==='P1'||queue==='overdue'&&r.overdue&&!r.first_review||queue==='unassigned'&&!r.assignee)&&
+    (!queue||r.status===queue||queue==='messages'&&r.department_messages>0||queue==='pending_verification'&&r.pending_verification||queue==='priority'&&r.priority==='P1'||queue==='overdue'&&r.overdue&&!r.first_review||queue==='unassigned'&&!r.assignee)&&
     [r.incident_id,r.summary,r.area,r.department,...r.cases].join(' ').toLowerCase().includes(q.toLowerCase()));
   const selected=filtered.find(r=>r.incident_id===detail?.case.incident_id);
   const titles:Record<string,string>={desk:words(locale,'Department workspace','विभागीय कार्यक्षेत्र'),relay:words(locale,'RELAY communication','RELAY संवाद'),map:words(locale,'Map view','मानचित्र'),priority:words(locale,'Priority incidents','प्राथमिक घटनाएँ'),orchestrator:words(locale,'Response orchestrator','कार्रवाई समन्वय')};
   return <section className="ops desk-page"><div className="page-title"><div><div className="eyeline"><span className="mini-rule"/>OPERATIONS</div><h1>{titles[mode]}</h1></div>
     <button className="quiet-btn" disabled={task.busy} onClick={()=>void task.run(()=>load())}><FolderKanban size={17}/>{t('Refresh inbox','इनबॉक्स रीफ़्रेश करें')}</button></div>
     <div className="desk-filters"><label><span><Search size={14}/>{t('Search','खोजें')}</span><input className="field" placeholder="Landmark, case or incident" value={q} onChange={e=>setQ(e.target.value)}/></label>
-      <label>{t('Queue','कतार')}<select className="field" value={queue} onChange={e=>setQueue(e.target.value)}><option value="">All incidents</option>{['new','clarification_required','transferred','intake_verified','rejected','unassigned','assigned','priority','overdue','in_progress','escalated','awaiting_feedback','reopened','verified'].map(v=><option value={v} key={v}>{human(v)}</option>)}</select></label>
+      <label>{t('Queue','कतार')}<select className="field" value={queue} onChange={e=>setQueue(e.target.value)}><option value="">All incidents</option>{['new','pending_verification','messages','clarification_required','transferred','intake_verified','rejected','unassigned','assigned','acknowledged','priority','overdue','in_progress','escalated','awaiting_feedback','reopened','verified'].map(v=><option value={v} key={v}>{human(v)}</option>)}</select></label>
       <label>{t('District','जिला')}<select className="field" value={region} onChange={e=>setRegion(e.target.value)}><option value="">All districts</option>{[...new Set(rows.map(r=>r.district).filter(Boolean))].map(v=><option key={v}>{v}</option>)}</select></label>
       <label>{t('Jurisdiction','क्षेत्र')}<select className="field" value={area} onChange={e=>setArea(e.target.value)}><option value="">All areas</option>{[...new Map(rows.filter(r=>r.location_id).map(r=>[r.location_id,r.area])).entries()].map(([id,name])=><option value={id!} key={id}>{name}</option>)}</select></label>
       <label>{t('Department','विभाग')}<select className="field" value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All accessible desks</option>{[...new Set(rows.map(r=>r.department).filter(Boolean))].map(v=><option key={v} value={v!}>{names[v!]}</option>)}</select></label>
@@ -109,7 +110,6 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
       {detail&&selected?<><div className="panel intelligence-pane p-4 space-y-3"><div className="eyeline">INCIDENT INTELLIGENCE</div><h2>{names[selected.department||'']||'Routing review'}</h2>
         <p className="break-all text-sm">{selected.incident_id}</p><p>First desk review · {selected.first_review?dateTime(selected.first_review):selected.review_due?(selected.review_due<now?'Overdue':'Due')+' '+dateTime(selected.review_due)+' ('+Math.ceil(Math.abs(selected.review_due-now)/3600)+'h '+(selected.review_due<now?'past due':'remaining')+')':'SLA unavailable'}</p>
         <label>{t('Linked citizen case','संबंधित शिकायत')}<select className="field" value={detail.case.id} onChange={e=>void task.run(()=>fetchDetail(e.target.value))}>{selected.cases.map(id=><option key={id}>{id}</option>)}</select></label>
-        {mode==='map'&&<Suspense fallback={<p>Loading map controls…</p>}><IncidentMap key={detail.case.id} detail={detail}/></Suspense>}
         {mode==='map'&&<Suspense fallback={null}><Tactical token={token} cid={detail.case.id} visible={filtered.map(r=>r.incident_id)}/></Suspense>}
         {mode!=='map'&&<a className="review-link" href={'#map/'+detail.case.id}><MapPin size={15}/>View location on map</a>}
         <RecordView key={detail.case.id} detail={detail} headers={{Authorization:'Bearer '+token}}/>

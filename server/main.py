@@ -48,6 +48,14 @@ app.add_middleware(IntakeLimits)
 app.include_router(command_center_router)
 app.include_router(oversight_router)
 app.include_router(channel_router)
+from .contributions import router as contributions_router
+from .communications import router as communications_router
+from .performance import router as performance_router
+from .status_audio import router as status_audio_router
+app.include_router(status_audio_router)
+app.include_router(performance_router)
+app.include_router(communications_router)
+app.include_router(contributions_router)
 app.include_router(notification_router)
 app.include_router(router)
 app.include_router(work_router)
@@ -58,6 +66,14 @@ app.include_router(jury_router)
 app.include_router(insights_router)
 app.include_router(voice_router)
 app.include_router(tactical_router)
+from .geography import router as geography_router
+app.include_router(geography_router)
+from .briefs import router as briefs_router
+from .notice_feed import router as notices_router
+from .twilio_wa import router as wa_router
+app.include_router(briefs_router)
+app.include_router(notices_router)
+app.include_router(wa_router)
 
 
 @app.middleware("http")
@@ -70,7 +86,7 @@ async def request_metadata(request:Request,call_next):
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"]="no-store"
             response.headers["X-Request-ID"]=request_ref.get()
-        response.headers["Referrer-Policy"]="no-referrer"
+        response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
         response.headers["X-Content-Type-Options"]="nosniff"
         return response
     finally:
@@ -84,7 +100,7 @@ def health():
     with connection() as db:
         db.execute("SELECT id FROM triage_cases LIMIT 1").fetchone()
     _, key, model = settings()
-    return {"ok":True, "llm_configured":bool(key), "model":model if key else None}
+    return {"ok":True, "fictional_workspace":bool(getattr(app.state,"jury_workspace",False)), "llm_configured":bool(key), "model":model if key else None}
 
 
 @app.exception_handler(sqlite3.Error)

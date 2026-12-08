@@ -17,6 +17,13 @@ import uvicorn
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+def register_report(page):
+    submit=page.locator("form[aria-label='Complaint form'] button[type=submit]")
+    submit.click()
+    expect(page.locator("#intake-assessment")).to_be_visible()
+    submit.click()
+
+
 def verify(url, db_path, officer, reviewer):
     errors=[]
     with sync_playwright() as p:
@@ -27,7 +34,7 @@ def verify(url, db_path, officer, reviewer):
         page.goto(url+"/#report")
         assert page.get_by_role("link",name="Emergency / आपातकाल · Call 112").get_attribute("href")=="tel:112"
         page.locator("#complaint").fill("Smoke is coming from the transformer at the blue gate beside the clinic.")
-        page.get_by_role("button",name="शिकायत भेजें").click()
+        register_report(page)
         expect(page.get_by_text("Complaint received",exact=True)).to_be_visible()
         expect(page.get_by_text("Limited rules fallback",exact=False)).to_be_visible()
         expect(page.get_by_text("Possible immediate danger.",exact=False)).to_be_visible()

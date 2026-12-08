@@ -44,8 +44,8 @@ def check(url,db,officer,reviewer):
             page.locator(f'main[data-route="{key}"]').wait_for()
             page.locator(selector).first.wait_for()
 
-        public={"home":".citizen-hero","report":"#complaint","history":"input[type=file]",
-                "samman":"main .service-card","profile":"main .profile","samples":"main select",
+        public={"home":".citizen-hero","report":"#complaint","history":"input[type=file]","locations":"main h1","messages":".mail-index","help":"main input[type=search]",
+                "samman":"main .honour-card","profile":"main .profile","samples":"main select",
                 "walkthroughReport":"#complaint","walkthroughCommand":"main table"}
         for width in WIDTHS:
             page.set_viewport_size({"width":width,"height":850})
@@ -66,9 +66,9 @@ def check(url,db,officer,reviewer):
         expect(page.locator(".vera-marker")).to_have_count(1)
         expect(page.get_by_text("Street tiles unavailable.",exact=False)).to_be_visible()
         secure={"overview":".metric-grid","command":"main fieldset","priority":".queue-card","desk":".action-panel",
-                "orchestrator":".action-panel","relay":".timeline-section","updates":".event-stream",
-                "map":".location-card","authorities":".authority-grid","audit":"main input[type=datetime-local]",
-                "reports":".v-table-scroll","state":"main .panel","samman":"main .service-card","health":".authority-grid"}
+                "orchestrator":".v-columns","relay":".mail-index","updates":".mail-index","messages":".mail-index","analytics":".v-metrics",
+                "map":".geo-workspace","authorities":".authority-grid","audit":"main input[type=datetime-local]",
+                "reports":".v-table-scroll","state":"main .panel","samman":"main .honour-card","health":".authority-grid"}
         for width in WIDTHS:
             page.set_viewport_size({"width":width,"height":850})
             for key,selector in secure.items():
@@ -85,6 +85,7 @@ def check(url,db,officer,reviewer):
         page.get_by_label("Save my unsent text").check()
         ctx.set_offline(True)
         page.locator("form[aria-label='Complaint form'] button[type=submit]").click()
+        page.get_by_role("button",name="Register for officer review").click()
         expect(page.get_by_text("Submission unconfirmed")).to_be_visible()
         expect(page.get_by_text("Complaint received",exact=True)).to_have_count(0)
         page.reload()
@@ -102,8 +103,10 @@ def check(url,db,officer,reviewer):
         phone.add_init_script("""window.SpeechRecognition=class {start(){setTimeout(()=>this.onerror?.({error:'not-allowed'}),30)} stop(){}};
             Object.defineProperty(navigator,'geolocation',{value:{getCurrentPosition:(ok,fail)=>fail({code:1})}});""")
         phone.goto(url)
-        phone.get_by_role("link",name="Speak to TRIVENI").click()
+        phone.locator(".citizen-hero").get_by_role("link",name="Report an Issue").click()
+        phone.get_by_role("button",name="Speak to TRIVENI").click()
         expect(phone.get_by_text("Microphone access failed.",exact=False)).to_be_visible()
+        phone.get_by_role("button",name="Enter the location first").click()
         phone.get_by_role("button",name="Use my GPS location").click()
         expect(phone.get_by_text("Location unavailable. Enter your address or landmark.")).to_be_visible()
         expect(phone.locator("#loc")).to_be_editable()

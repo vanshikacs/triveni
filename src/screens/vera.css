@@ -21,7 +21,8 @@
   min-height: 100dvh;
   color-scheme: light;
 }
-.vera.v-dark {
+.vera.v-dark,
+[data-theme="dark"] .operations-content {
   --wine: #e58aa1;
   --rose: #a23753;
   --cream: #221e20;
@@ -940,6 +941,16 @@
 .v-segmented button,
 .v-tabs button {
   border: 0;
+}
+.v-tabs a {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.v-tabs a[aria-current=page] {
+  background: #800020;
+  color: white;
 }
 .v-sort select {
   border: none;

@@ -1,12 +1,15 @@
 """Optional pseudonymous citizen accounts and individually scoped recovery receipts."""
+import json
+from typing import Literal
 import hashlib
 import hmac
 import secrets
 import time
+from fastapi.responses import Response
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field, SecretStr
 from .cases import audit, connection, digest, owner, row_for
-from .operations import Form
+from .operations import Form, clean_photo
 
 router=APIRouter(prefix="/api/citizen")
 
@@ -67,3 +70,63 @@ def logout(authorization:str=Header(default="")):
     with connection(True) as db:
         db.execute("DELETE FROM citizen_sessions WHERE hash=?",(digest(authorization.removeprefix("Bearer ")),))
     return {"signed_out":True}
+
+class Preferences(Form):
+    display_name:str=Field(default="",max_length=60)
+    district:str=Field(default="",max_length=120)
+    locality:str=Field(default="",max_length=120)
+    language:Literal["en","hi"]="en"
+    avatar:Literal["initials","leaf","sun","flower"]="initials"
+    public_ranking:bool=False
+    notifications:bool=True
+    large_text:bool=False
+    reduce_motion:bool=False
+
+def citizen_alias(db,authorization):
+    session=db.execute("SELECT alias FROM citizen_sessions WHERE hash=? AND expires>?",
+        (digest(authorization.removeprefix("Bearer ")),time.time())).fetchone()
+    if not session:raise HTTPException(403,"Sign in again to manage your profile.")
+    return session[0]
+
+@router.get("/profile")
+def get_preferences(authorization:str=Header(default="")):
+    with connection() as db:
+        alias=citizen_alias(db,authorization)
+        row=db.execute("SELECT preferences FROM citizen_preferences WHERE alias=?",(alias,)).fetchone()
+        saved=json.loads(row[0]) if row else Preferences().model_dump()
+        return {**saved,"has_photo":bool(db.execute("SELECT 1 FROM citizen_avatars WHERE alias=?",(alias,)).fetchone())}
+
+@router.post("/profile")
+def save_preferences(body:Preferences,authorization:str=Header(default="")):
+    with connection(True) as db:
+        alias=citizen_alias(db,authorization)
+        if body.district:
+            from .intelligence import locations
+            if locations().get(body.district,{}).get("kind")!="district":raise HTTPException(422,"Select a district in the local directory.")
+        if body.public_ranking and not body.display_name.strip():raise HTTPException(422,"Choose a public display name first.")
+        db.execute("INSERT INTO citizen_preferences VALUES(?,?) ON CONFLICT(alias) DO UPDATE SET preferences=excluded.preferences",
+                   (alias,body.model_dump_json()))
+        return {"saved":True}
+
+class ProfilePhoto(Form):
+    image:str|None=Field(default=None,max_length=900000)
+
+@router.post("/profile/photo")
+def update_photo(body:ProfilePhoto,authorization:str=Header(default="")):
+    with connection(True) as db:
+        alias=citizen_alias(db,authorization)
+        if body.image is None:
+            db.execute("DELETE FROM citizen_avatars WHERE alias=?",(alias,))
+        else:
+            photo=clean_photo(body.image)
+            if not photo:raise HTTPException(422,"Choose a JPEG or PNG.")
+            db.execute("INSERT INTO citizen_avatars VALUES(?,?) ON CONFLICT(alias) DO UPDATE SET image=excluded.image",(alias,photo))
+    return {"saved":True}
+
+@router.get("/profile/photo")
+def profile_photo(authorization:str=Header(default="")):
+    with connection() as db:
+        alias=citizen_alias(db,authorization)
+        row=db.execute("SELECT image FROM citizen_avatars WHERE alias=?",(alias,)).fetchone()
+        if not row:raise HTTPException(404,"No profile photo saved.")
+        return Response(row[0],media_type="image/jpeg",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "SGPGIMS · Patient registration",
+    "kind": "hospital",
+    "location_id": "district-162",
+    "lat": 26.743106,
+    "lon": 80.947168,
+    "public_listing": true,
+    "demonstration": false,
+    "address": "SGPGIMS, Raebareli Road, Lucknow, Uttar Pradesh 226014",
+    "services": [
+      "Patient registration"
+    ],
+    "verified_phone": "0522-2494070",
+    "verified_email": "contactus@sgpgi.ac.in",
+    "contact_source": "https://sgpgims.org.in/",
+    "source": "https://sgpgims.org.in/NAAC24/C7/717/33/5.%20Provision%20for%20enquiry%20and%20information%20Human%20assistance%2C%20reader%2C%20screen%20reading.pdf#page=3",
+    "verified_until": 1828310400
+  }
+]

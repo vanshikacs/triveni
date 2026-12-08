@@ -15,16 +15,21 @@ class SharedLocation(BaseModel):
     lon:float=Field(ge=-180,le=180)
 from .janvaani import sign, conversation, transcribe_bytes
 
-async def spoken_receipt(client,version,phone,token,reply):
-    """Generate a provider voice reply only after the sender requests audio."""
+async def synthesize(client,text):
     import os
     key=os.getenv("TRIVENI_TTS_API_KEY","")
     if not key:return None
     speech=await client.post("https://api.openai.com/v1/audio/speech",headers={"Authorization":"Bearer "+key},
-        json={"model":os.getenv("TRIVENI_TTS_MODEL") or "tts-1","voice":"alloy","input":reply[:600],"response_format":"mp3"})
+        json={"model":os.getenv("TRIVENI_TTS_MODEL") or "tts-1","voice":os.getenv("TRIVENI_TTS_VOICE") or "alloy","input":text[:2400],"response_format":"mp3"})
     if not speech.is_success or not speech.headers.get("content-type","").startswith("audio/") or len(speech.content)>2_000_000:return None
+    return speech.content
+
+async def spoken_receipt(client,version,phone,token,reply):
+    """Generate a provider voice reply only after the sender requests audio."""
+    content=await synthesize(client,reply[:600])
+    if not content:return None
     saved=await client.post(f"https://graph.facebook.com/{version}/{phone}/media",headers={"Authorization":"Bearer "+token},
-        data={"messaging_product":"whatsapp","type":"audio/mpeg"},files={"file":("receipt.mp3",speech.content,"audio/mpeg")})
+        data={"messaging_product":"whatsapp","type":"audio/mpeg"},files={"file":("receipt.mp3",content,"audio/mpeg")})
     return saved.json().get("id") if saved.is_success else None
 
 async def media_bytes(client,version,token,mid):

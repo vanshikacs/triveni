@@ -9,6 +9,8 @@ import sys
 from contextlib import closing
 from uuid import NAMESPACE_URL,uuid5
 from . import cases, coordination as relay, operations as ops, governance as gov
+from . import accounts, communications, contributions, oversight, performance
+from datetime import datetime, timezone
 from .datasets import database_path
 from .demo import seed,receipt_for
 
@@ -42,14 +44,27 @@ async def step(scenario,n,key):
         reply=await conversation("telephone","exercise",key,["A streetlight is broken near the library.","1","2"][n],str(n))
         return dict(case_id=reply["case_id"],messages=[reply["reply"]],cases=int(bool(reply["case_id"])),
                     incidents=int(bool(reply["case_id"])),events=[reply["state"]],status=reply["state"])
+    exercise_account=accounts.Credentials(alias="fictional_contributor",password=secret("jury-password"))
+    regional=scenario=="recognition"
+    def message(channel,note,as_staff=False):
+        return communications.write(cid,communications.Post(channel=channel,note=note),officer if as_staff else "", "" if as_staff else token)
     if n==0:
         if scenario=="pipeline":
             await seed()
         else:
             text={"splitting":"Road is broken; water pipe is leaking; streetlight is not working.","inspection":"A pipe leaks at the library gate.","civic":"सड़क में गहरा गड्ढा है।","emergency":"Road accident. A passenger is unconscious and bleeding heavily.",
-                  "correction":"A streetlight is broken at the library.","recognition":"The water pipe is leaking at the blue gate."}[scenario]
-            cases.receive(cases.Intake(request_id=rid,text=text,location_id="municipal_corporation-249234"),token)
-            await cases.process(cid,token,"")
+                  "correction":"A streetlight is broken at the library.","recognition":"हमनी के गाँव में तीन दिन से पानी नइखे आवत।"}[scenario]
+            location="village-165576" if regional else "municipal_corporation-249234"
+            body=cases.Intake(request_id=rid,text=text,location_id=location)
+            if regional:await cases.preview(body,token)
+            cases.receive(body,token)
+            await cases.process(cid,token,"",only_received=True)
+            if regional:
+                accounts.register(exercise_account)
+                accounts.connect(cid,"Bearer "+accounts.login(exercise_account)["token"],token)
+                previous=uuid5(NAMESPACE_URL,key+"independent-leak")
+                cases.receive(cases.Intake(request_id=previous,text="The pipe leaks at a different library connection.",location_id=location),secret("second-owner"))
+                await cases.process("TC-"+previous.hex,secret("second-owner"),"")
             if scenario=="inspection":
                 second=uuid5(NAMESPACE_URL,key+"second")
                 cases.receive(cases.Intake(request_id=second,text="A water pipe is leaking near the market.",location_id="municipal_corporation-249234"),token)
@@ -58,7 +73,6 @@ async def step(scenario,n,key):
         child=next(r for r in detail()["children"] if r["category"]=="water")
         ops.transition(child["id"],ops.Action(action="assign",revision=0,note="Water ticket accepted independently.",assignee="Water repair team"),officer)
     elif scenario=="inspection":
-        from . import oversight
         from datetime import date
         today=date.today();q=f"{today.year}-Q{(today.month-1)//3+1}"
         report=oversight.inspections(q,admin)
@@ -88,19 +102,36 @@ async def step(scenario,n,key):
     else:
         if n==1:
             act("assign","Internal repair assignment accepted.",assignee="Demo repair crew")
-            if scenario=="recognition":
+            if regional:
+                message("official","The village desk has acknowledged your report. Which tap lost supply?",True)
+                message("private","The public tap beside the blue gate has stopped running.")
                 ops.upload(cid,ops.Evidence(caption="Citizen supplied the blue gate asset marker."),"",token)
-        elif n==2:act("progress","Crew verified the reported site and began work.")
+        elif n==2:
+            act("progress","Crew verified the reported site and began work.")
+            if regional:message("official","The crew inspected the blue-gate connection and started repairs.",True)
         elif n==3:resolve()
         elif n==4:ops.feedback(cid,ops.Feedback(cycle=1,outcome="confirmed",rating=5,note="The repair is complete."),token)
         elif n==5:
             ev=next(e for e in detail()["evidence"] if e["actor"]=="citizen")
             ops.recognize(cid,ops.Recognition(evidence_id=ev["id"],reason="The asset marker helped the field crew."),admin)
             ops.recognition_consent(cid,ops.Consent(public=True),token)
+            contributions.rate_contribution(cid,contributions.QualityReview(cycle=1,revision=0,usefulness=4,
+                accuracy=3,assistance=4,participation=4,reason="Exercise reviewer verified the site, helpful clarification and repair confirmation."),admin)
     state=gov.state(admin)
     history=cases.history(cid,officer)
     ticket=detail()
-    return dict(case_id=cid,incident_id=case()["incident_id"],cases=state["complaints"],incidents=state["incidents"],
+    outcomes={}
+    if regional:
+        today=datetime.now(timezone.utc)
+        q=f"{today.year}-Q{(today.month-1)//3+1}"
+        inspection=oversight.inspections(q,admin)
+        thread=communications.messages(cid,"",token)["channels"]
+        with cases.connection() as db:
+            quality=contributions.quality_profile(db,exercise_account.alias)
+        outcomes=dict(area=cases.locations()[case()["location_id"]]["name"],quality=quality["score"],reviewed=quality["count"],minimum=quality["minimum"],
+            recurring=len(inspection["recurrence"]),peer_groups=len(performance.scorecards(category="water")["groups"]),
+            correspondence=[m["note"] for m in sorted(thread["official"]+thread["private"],key=lambda m:m["id"])])
+    return dict(**outcomes,case_id=cid,incident_id=case()["incident_id"],cases=state["complaints"],incidents=state["incidents"],
        assessment=case()["current"],original=next(r["original"] for r in cases.queue(officer) if r["id"]==cid),
        status=ticket["work"]["status"],department=case()["current"]["suggested_department"],owner=ticket["work"]["assignee"],
        recognition=ticket["recognition"],performance=state["performance"],events=[e["action"] for e in history[-8:]],

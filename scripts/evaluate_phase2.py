@@ -15,7 +15,19 @@ from server.intelligence import desks, incident_candidates
 from server.model import assess, settings
 
 
+def matrix_rates(cells):
+    tp,fp,fn=(cells[k] for k in ("TP","FP","FN"))
+    def ratio(a,b):return round(a/b,4) if b else None
+    return {"precision":ratio(tp,tp+fp),"recall":ratio(tp,tp+fn),"f1":ratio(2*tp,2*tp+fp+fn),
+            "false_positive_rate":ratio(fp,fp+cells["TN"]),"false_negative_rate":ratio(fn,fn+tp)}
+
 async def measure(rows, live):
+    matrices={};languages={}
+    def tally(name,actual,predicted):
+        cells=matrices.setdefault(name,dict(TP=0,TN=0,FP=0,FN=0))
+        cells[("TP" if predicted else "FN") if actual else ("FP" if predicted else "TN")]+=1
+    from server.intelligence import Category,directory
+    from typing import get_args
     prior, by_id, elapsed, costs, missed, false_alarms = [], {}, [], [], [], []
     category_hits = emergencies = routed = desk_hits = actual_pairs = proposed = matched = provider_failures = 0
     for row in rows:
@@ -32,6 +44,19 @@ async def measure(rows, live):
         prior.append(dict(id=row["id"],text=row["text"],received=received,incident_id="candidate-"+row["id"],
                           category=d.category,location_id=d.location))
         gold = row["expected"]
+        observed=languages.setdefault(row["language"],dict(cases=0,correct=0,assessed=0,routed=0,correct_routes=0,emergency={"TP":0,"TN":0,"FP":0,"FN":0}))
+        observed["cases"]+=1;observed["correct"]+=d.category==gold["category"]
+        observed["assessed"]+=d.category!="other";observed["routed"]+=bool(d.suggested_department)
+        observed["correct_routes"]+=bool(d.suggested_department in gold["department_ids"])
+        actual=bool(gold["emergency_indicators"]);pred=d.urgency=="P1"
+        observed["emergency"][("TP" if pred else "FN") if actual else ("FP" if pred else "TN")]+=1
+        for label in ("P1","P2","P3","P4"):tally("severity/"+label,gold["urgency"]==label,d.urgency==label)
+        for label in get_args(Category):tally("category/"+label,gold["category"]==label,d.category==label)
+        for desk in directory()["departments"]:
+            label=desk["id"]
+            tally("routing/"+label,label in gold["department_ids"],label==d.suggested_department)
+        tally("emergency",bool(gold["emergency_indicators"]),d.urgency=="P1")
+        for pid,g in by_id.items():tally("duplicate",bool(g and g==gold["incident_id"]),pid in previous_ids)
         category_hits += int(d.category == gold["category"])
         if d.suggested_department:
             routed += 1
@@ -49,7 +74,10 @@ async def measure(rows, live):
         by_id[row["id"]] = group
     elapsed.sort()
     n = len(rows)
-    return dict(cases=n, classification_correct=category_hits,classification_accuracy=round(category_hits/n,4),
+    for totals in languages.values():
+        totals.update(classification_accuracy=round(totals["correct"]/totals["cases"],4),coverage=round(totals["routed"]/totals["cases"],4),
+                      abstentions=totals["cases"]-totals["routed"],emergency_metrics=matrix_rates(totals["emergency"]))
+    return dict(matrices=matrices,metrics={k:matrix_rates(v) for k,v in matrices.items()},by_language=languages,cases=n, classification_correct=category_hits,classification_accuracy=round(category_hits/n,4),
                 emergency_cases=emergencies,emergency_recall=round(1-len(missed)/emergencies,4),
                 emergency_false_negatives=missed,emergency_false_positives=false_alarms,route_candidates=routed,
                 correct_candidates=desk_hits,department_precision=round(desk_hits/routed,4) if routed else None,
@@ -64,6 +92,11 @@ async def benchmark(live):
     seen = {json.loads(l)["text"].casefold().strip() for l in (DATA/"grievances.jsonl").read_text(encoding="utf8").splitlines()}
     result = {"engine_files_sha256":{name:hashlib.sha256((ROOT/"server"/name).read_bytes()).hexdigest()
                                      for name in ("intelligence.py","model.py")}}
+    availability=None
+    if live and settings()[1]:
+        probe=await assess("A water pipe leaks beside the fictional training hall.","municipal_corporation-249234")
+        if probe.fallback:
+            availability={"status":"not_run","reason":probe.fallback,"model":probe.model,"probe_attempts":probe.attempts}
     for name, file in (("regression",DATA/"evaluation.jsonl"),("blind",ROOT/"tests/assessment/blind.jsonl")):
         rows = [json.loads(l) for l in file.read_text(encoding="utf8").splitlines()]
         if len({r["id"] for r in rows}) != len(rows) or {r["language"] for r in rows} != {"hi","en","hinglish","awa","bho"}:
@@ -78,10 +111,27 @@ async def benchmark(live):
         baseline["emergency_recall"] = round(1-len(baseline["emergency_false_negatives"])/baseline["emergency_cases"],4)
         result[name] = {"input_sha256":hashlib.sha256(file.read_bytes()).hexdigest(),"browser":baseline,
                         "deterministic":await measure(rows,False)}
-        if live and settings()[1]:
+        if availability:
+            result[name]["hybrid"]=availability
+        elif live and settings()[1]:
             result[name]["hybrid"] = await measure(rows, True)
         else:
             result[name]["hybrid"] = {"status":"not_run","reason":"missing_credentials" if not settings()[1] else "live_not_requested"}
+    from server.tickets import separate_faults
+    from server.oversight import integrity_signals
+    from server.intelligence import safety
+    fixture=json.loads((ROOT/"tests/assessment/workflow_checks.json").read_text(encoding="utf8"))
+    result["workflow_checks"]={}
+    for kind,items in fixture.items():
+        matrix=dict(TP=0,TN=0,FP=0,FN=0)
+        errors=[]
+        for item in items:
+            observation=item["text"]
+            pred=bool(integrity_signals(observation)) if kind=="integrity" else bool(separate_faults(observation,"municipal_corporation-249234","",safety(observation)[0]))
+            actual=item["positive"]
+            matrix[("TP" if pred else "FN") if actual else ("FP" if pred else "TN")]+=1
+            if pred!=actual:errors.append(item["id"])
+        result["workflow_checks"][kind]={"sample":len(items),"matrix":matrix,"metrics":matrix_rates(matrix),"errors":errors}
     return result
 
 

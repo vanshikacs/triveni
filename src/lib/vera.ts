@@ -5,11 +5,11 @@ export const sections = [
   ['overview', 'Command Center'],
   ['priority', 'Incidents'],
   ['orchestrator', 'Response Orchestrator'],
-  ['updates', 'Live Incident Updates'],
+  ['updates', 'Live Communications'],
   ['map', 'Map View'],
   ['rooms', 'Video Rooms'],
-  ['authorities', 'Authorities'],
-  ['reports', 'Reports'],
+  ['authorities', 'Departments'],
+  ['reports', 'Reports and Audit'],
   ['analytics', 'Analytics'],
 ] as const;
 export type Section = (typeof sections)[number][0];
@@ -34,6 +34,11 @@ export type Incident = Work & {
   room_open: boolean;
   members: number;
   sampleScore?: number;
+  acknowledged_at?: number|null;
+  acknowledgement_minutes?:number|null;
+  age_minutes?:number;
+  review_remaining_minutes?:number|null;
+  map_category?:string;
   priority_score?: number;
   ranking_reasons?: string[];
   completed_at?: number | null;
@@ -44,7 +49,7 @@ export type Facts = Detail & {
   audit: { seq: number; at: number; actor: string; action: string }[];
 };
 export const bands: Record<string, string> = { P1: 'Critical', P2: 'High', P3: 'Medium', P4: 'Low' };
-export const category = (r: Incident) => (r.category || 'Unclassified').replaceAll('_', ' ');
+export const category = (r: Pick<Incident,'category'|'map_category'>) => (r.map_category || r.category || 'Unclassified').replaceAll('_', ' ');
 export const band = (r: Incident) => bands[r.priority] || 'Awaiting review';
 export const titleCase = (s: string) => s.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
 export const resolved = (r: Incident) => r.status === 'verified';

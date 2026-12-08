@@ -9,7 +9,7 @@ export function speak(text: string) {
   line.lang = /[\u0900-\u097f]/.test(text) ? 'hi-IN' : 'en-IN';
   speechSynthesis.speak(line);
 }
-export function AudioCapture({ onText }: { onText: (t: string) => void }) {
+export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void;onAttach?:(clip:Blob)=>void }) {
   const [clip, setClip] = useState<Blob | null>(null),
     [href, setHref] = useState(''),
     [running, setRunning] = useState(false),
@@ -72,7 +72,7 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
     });
     const data = await r.json();
     if (!r.ok) throw Error(data.detail || 'Transcription unavailable.');
-    onText(data.text);
+    onText?.(data.text);
   }
   return (
     <div className="space-y-3">
@@ -101,6 +101,7 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
       {href && (
         <>
           <audio controls src={href} />
+          {onAttach&&<button type="button" className="quiet-btn" onClick={()=>clip&&onAttach(clip)}>Attach recording</button>}{onText&&<>
           <label>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Send
             this clip to the configured transcription provider.
@@ -112,7 +113,7 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
             onClick={() => void task.run(transcribe)}
           >
             Transcribe recording
-          </button>
+          </button></>}
         </>
       )}
       {task.error && <p role="alert">{task.error}</p>}
@@ -121,6 +122,8 @@ export function AudioCapture({ onText }: { onText: (t: string) => void }) {
 }
 type Reply = { reply: string; state: string; case_id: string | null };
 export default function JanVaani() {
+  const [providerMode,setProviderMode]=useState('checking');
+  useEffect(()=>{let active=true;request<{mode:string}>('/janvaani/twilio/status',{}).then(x=>active&&setProviderMode(x.mode)).catch(()=>active&&setProviderMode('unavailable'));return()=>{active=false;};},[]);
   const [channel, setChannel] = useState<'telephone' | 'whatsapp'>('telephone'),
     [msg, setMsg] = useState(''),
     [reply, setReply] = useState<Reply | null>(null);
@@ -155,7 +158,7 @@ export default function JanVaani() {
         Citizen services
       </div>
       <h1>JanVaani</h1>
-      <p>Report by voice, telephone or WhatsApp.</p>
+      <p>Report by voice, telephone or WhatsApp.</p><p>Twilio WhatsApp · {providerMode}. {providerMode==='sandbox'?'Available to joined test participants.':providerMode==='production'?'Send UPDATES ON in your own conversation to receive case notices. Send STOP to opt out.':'The channel exercise below uses fictional messages.'}</p>
       <a href="tel:112" className="quiet-btn">
         <Phone size={15} />
         Immediate danger? Call 112
