@@ -22,11 +22,13 @@ from .operations import Form
 from twilio.request_validator import RequestValidator
 from starlette.datastructures import FormData
 from .whatsapp_config import configured_sender, mode, origin
+from . import wa_lifecycle
+from .cases import scoped, staff
+from pydantic import Field
 
 router=APIRouter(prefix="/api/janvaani/twilio")
 BASE="/api/janvaani/twilio"
 STATES={"accepted":1,"queued":1,"sending":2,"sent":3,"delivered":4,"read":5,"failed":4,"undelivered":4}
-UPDATES={"department_recommended","assignment_accepted","clarification_requested","department_update","status_updated","resolution_submitted","complaint_reopened","overdue_review","channel_registered","staff_message","department_transferred","citizen_feedback_received","feedback_requested","officer_assigned"}
 
 
 def vault():
@@ -48,20 +50,38 @@ def pairing(db,cid,purpose,handle=None):
     db.execute("INSERT INTO wa_pairing VALUES(?,?,?,?,?)",(digest(code),cid,purpose,handle,time.time()+600))
     return code
 
+class LinkRequest(Form):
+    number:str=Field(default="",max_length=40)
+    consent:bool=False
+
 @router.post("/cases/{cid}/link")
-def start_link(cid:str,x_case_token:str=Header(default="")):
+def start_link(cid:str,body:LinkRequest|None=None,x_case_token:str=Header(default="")):
     with connection(True) as db:
         owner(row_for(db,cid),x_case_token)
         if mode()=="unconfigured":raise HTTPException(503,"WhatsApp is unconfigured.")
-        return {"code":pairing(db,cid,"link")}
+        expected=None
+        if body and (body.number or body.consent):
+            number=re.sub(r"[ ()-]","",body.number)
+            if re.fullmatch(r"[6-9][0-9]{9}",number):
+                number="+91"+number
+            if not re.fullmatch(r"\+[1-9][0-9]{6,14}",number) or not body.consent:
+                raise HTTPException(422,"Enter an Indian mobile or international +country-code number and give consent.")
+            expected=sign(provider_secret(),"whatsapp/twilio/whatsapp:"+number)
+        return {"code":pairing(db,cid,"link",expected)}
 
 @router.get("/cases/{cid}/preferences")
 def preferences(cid:str,x_case_token:str=Header(default="")):
     with connection() as db:
         owner(row_for(db,cid),x_case_token)
         row=db.execute("SELECT enabled,opted_in FROM wa_case_links JOIN wa_subscriptions USING(handle) WHERE case_id=?",(cid,)).fetchone()
-        updates=[dict(job) for job in db.execute("SELECT event,state,created FROM wa_jobs WHERE case_id=? AND event!='reply' ORDER BY id DESC LIMIT 8",(cid,))]
-        return {"linked":bool(row),"enabled":bool(row and row[0] and row[1]),"updates":updates}
+        updates=wa_lifecycle.delivery_history(db,cid,mode()!="unconfigured")
+        return {"linked":bool(row),"enabled":bool(row and row[0] and row[1]),"updates":updates,"channel":configuration()}
+
+@router.get("/officer/cases/{cid}/deliveries")
+def officer_deliveries(cid:str,authorization:str=Header(default="")):
+    with connection() as db:
+        scoped(staff(authorization),row_for(db,cid))
+        return wa_lifecycle.delivery_history(db,cid,mode()!="unconfigured")
 
 class Preference(Form):
     enabled:bool
@@ -74,6 +94,10 @@ def change_preference(cid:str,body:Preference,x_case_token:str=Header(default=""
         if not row:raise HTTPException(409,"Verify your WhatsApp number first.")
         db.execute("UPDATE wa_case_links SET enabled=? WHERE case_id=?",(body.enabled,cid))
         if body.enabled:db.execute("UPDATE wa_subscriptions SET opted_in=1 WHERE handle=?",(row[0],))
+        if body.enabled:
+            subscription_started(db,cid)
+        else:
+            cancel_pending(db,row[0],cid)
         return {"linked":True,"enabled":body.enabled}
 
 class WebCode(Form):
@@ -120,13 +144,38 @@ async def inbound(request:Request):
             db.execute("INSERT INTO wa_subscriptions(handle,address_cipher,last_inbound) VALUES(?,?,?) ON CONFLICT(handle) DO UPDATE SET last_inbound=excluded.last_inbound",
                        (handle,vault().encrypt(sender.encode()),now))
             if form.get("Body","").strip().casefold() in {"stop","updates off","बंद"}:
+                db.execute("""INSERT INTO wa_opt_out VALUES(?,?) ON CONFLICT(handle)
+                              DO UPDATE SET received=max(received,excluded.received)""",(handle,now))
+                db.execute("DELETE FROM wa_intake_consent WHERE handle=?",(handle,))
                 db.execute("UPDATE wa_subscriptions SET opted_in=0 WHERE handle=?",(handle,))
                 db.execute("UPDATE wa_case_links SET enabled=0 WHERE handle=?",(handle,))
+                cancel_pending(db,handle)
     return Response("<Response/>",media_type="application/xml")
 
-def queue_update(db,cid,event,key):
-    if event not in UPDATES:return
-    if event=="resolution_submitted":queue_update(db,cid,"feedback_requested",key+"/feedback")
+def cancel_pending(db,handle,cid=None):
+    db.execute("""UPDATE wa_jobs SET state='opted_out' WHERE handle=? AND event!='reply' AND state='queued'
+                  AND (? IS NULL OR case_id=?)""",(handle,cid,cid))
+
+def subscription_started(db,cid):
+    from .operations import work
+    queue_update(db,cid,"registered","registration/"+cid)
+    if work(db,row_for(db,cid)["incident_id"])["status"]=="awaiting_feedback":
+        queue_update(db,cid,"feedback_requested","")
+
+def queue_update(db,cid,event,key,fields=None):
+    event=wa_lifecycle.milestone(event,fields or {})
+    if not event:return
+    if event=="registered":
+        key="registration/"+cid
+    if event in {"resolution_submitted","complaint_closed"}:
+        db.execute("UPDATE wa_jobs SET state='superseded' WHERE case_id=? AND event IN ('overdue_review','sla_review_reminder','overdue_repair','sla_repair_reminder') AND state='queued'",(cid,))
+    if event=="complaint_closed":
+        db.execute("UPDATE wa_jobs SET state='superseded' WHERE case_id=? AND event='feedback_requested' AND state='queued'",(cid,))
+    if event=="feedback_requested":
+        from .operations import work
+        row=row_for(db,cid)
+        w=work(db,row["incident_id"])
+        key=f"feedback/{cid}/{w['incident_id']}/{w['cycle']}"
     recipients=db.execute("""SELECT l.handle FROM wa_case_links l JOIN wa_subscriptions w USING(handle)
         WHERE l.case_id=? AND l.enabled=1 AND w.opted_in=1
         UNION SELECT s.handle FROM channel_sessions s JOIN wa_subscriptions w USING(handle)
@@ -138,7 +187,11 @@ def queue_update(db,cid,event,key):
     for (handle,) in recipients:
         if first is None:first=handle
         dedup=key if handle==first else key+"/"+handle
-        db.execute("INSERT OR IGNORE INTO wa_jobs(handle,case_id,event,dedup,created) VALUES(?,?,?,?,?)",(handle,cid,event,dedup,time.time()))
+        job=db.execute("INSERT OR IGNORE INTO wa_jobs(handle,case_id,event,dedup,created) VALUES(?,?,?,?,?)",(handle,cid,event,dedup,time.time()))
+        if job.rowcount and event=="feedback_requested":
+            db.execute("INSERT INTO wa_feedback_prompts(job_id,incident_id,cycle) VALUES(?,?,?)",(job.lastrowid,w["incident_id"],w["cycle"]))
+    if event=="resolution_submitted":
+        audit(db,cid,"feedback_requested","system",evidence_refs=(fields or {}).get("evidence_refs",["report:"+cid]))
 
 async def media(client,url):
     account=os.environ["TWILIO_ACCOUNT_SID"];parsed=urlsplit(url)
@@ -175,6 +228,7 @@ async def turn(client,job,address):
         session=db.execute("SELECT * FROM channel_sessions WHERE handle=?",(h,)).fetchone()
         if body.casefold() in {"new","नई शिकायत"} or (session["state"]=="confirm" and time.time()-session["updated"]>86400):
             db.execute("DELETE FROM wa_questions WHERE handle=?",(h,))
+            db.execute("DELETE FROM wa_intake_consent WHERE handle=?",(h,))
         db.execute("INSERT OR IGNORE INTO wa_questions(handle) VALUES(?)",(h,))
         context=db.execute("SELECT * FROM wa_questions WHERE handle=?",(h,)).fetchone()
         if context["reply_sid"]==sid:return context["reply"],session["case_id"]
@@ -183,13 +237,24 @@ async def turn(client,job,address):
                        (h,cid or "",sid,time.time(),vault().encrypt(text.encode())))
             db.execute("UPDATE wa_inbound SET state='done',payload='' WHERE sid=?",(sid,))
             return text,cid
+        later_stop=db.execute("SELECT 1 FROM wa_opt_out WHERE handle=? AND received>=?",(h,job["received"])).fetchone()
         if body.upper().startswith("LINK "):
             code=digest(body[5:].strip())
-            link=db.execute("SELECT case_id FROM wa_pairing WHERE code_hash=? AND purpose='link' AND expires>?",(code,time.time())).fetchone()
+            link=db.execute("SELECT case_id,handle FROM wa_pairing WHERE code_hash=? AND purpose='link' AND expires>? AND (handle IS NULL OR handle=?)",(code,time.time(),h)).fetchone()
             if not link:return "Invalid or expired verification code.",None
-            db.execute("INSERT INTO wa_case_links VALUES(?,?,0) ON CONFLICT(case_id) DO UPDATE SET handle=excluded.handle,enabled=0",(link[0],h))
+            consent=bool(link["handle"] and not later_stop)
+            previous=db.execute("SELECT handle FROM wa_case_links WHERE case_id=?",(link[0],)).fetchone()
+            if previous and previous[0]!=h:
+                cancel_pending(db,previous[0],link[0])
+            db.execute("INSERT INTO wa_case_links VALUES(?,?,?) ON CONFLICT(case_id) DO UPDATE SET handle=excluded.handle,enabled=excluded.enabled",(link[0],h,consent))
             db.execute("DELETE FROM wa_pairing WHERE code_hash=?",(code,))
+            if consent:
+                db.execute("UPDATE wa_subscriptions SET opted_in=1 WHERE handle=?",(h,))
+                subscription_started(db,link[0])
+                return control_reply("Number verified. Updates enabled for "+link[0]+". Send STOP to opt out.",link[0])
             return control_reply("Number verified. Enable updates for this receipt on the website.",link[0])
+        response=wa_lifecycle.feedback_reply(db,h,body,session["state"]=="confirm" or session["state"].startswith("registering/"))
+        if response:return control_reply(*response)
         if body.upper()=="WEB" and session["case_id"]:
             case=row_for(db,session["case_id"])
             if case["owner_hash"]==digest(sign(key,"owner/"+h)):
@@ -201,12 +266,30 @@ async def turn(client,job,address):
             row=db.execute("SELECT incident_id FROM triage_cases WHERE id=? AND (owner_hash=? OR EXISTS(SELECT 1 FROM wa_case_links WHERE case_id=? AND handle=?))",(cid,digest(sign(key,"owner/"+h)),cid,h)).fetchone()
             if not row:return "This case is unavailable to this WhatsApp sender.",None
             return cid+" · "+work(db,row["incident_id"])["status"].replace("_"," "),cid
-        if body.casefold() in {"updates on","start updates","stop","updates off","बंद"}:
-            enabled=body.casefold() in {"updates on","start updates"}
-            db.execute("UPDATE wa_subscriptions SET opted_in=? WHERE handle=?",(enabled,h))
-            if enabled and session["case_id"]:
-                db.execute("UPDATE wa_case_links SET enabled=1 WHERE handle=? AND case_id=?",(h,session["case_id"]))
-            return ("WhatsApp updates enabled. Send STOP to turn them off." if enabled else "WhatsApp updates stopped."),session["case_id"]
+        if body.casefold() in {"stop","updates off","बंद"}:
+            # The signed webhook applied STOP immediately. A delayed worker must respect later consent.
+            return control_reply("WhatsApp updates stopped.",session["case_id"])
+        opt_in=re.fullmatch(r"(?:updates on|start updates)(?:\s+(TC-[a-f0-9]{32}))?",body,re.I)
+        if opt_in:
+            if later_stop:return control_reply("WhatsApp updates remain stopped.",None)
+            linked=[r[0] for r in db.execute("SELECT case_id FROM wa_case_links WHERE handle=? ORDER BY case_id",(h,))]
+            cid=None
+            if opt_in[1]:
+                cid="TC-"+opt_in[1][3:].lower()
+                if cid not in linked:return control_reply("This receipt is unavailable to this WhatsApp sender.",None)
+            elif session["state"]=="confirm":
+                cid=None
+            elif session["case_id"] in linked:cid=session["case_id"]
+            elif len(linked)==1:cid=linked[0]
+            elif len(linked)>1:return control_reply("Send UPDATES ON followed by your case ID.",None)
+            db.execute("UPDATE wa_subscriptions SET opted_in=1 WHERE handle=?",(h,))
+            if cid:
+                db.execute("UPDATE wa_case_links SET enabled=1 WHERE handle=? AND case_id=?",(h,cid))
+                subscription_started(db,cid)
+            else:
+                db.execute("INSERT OR IGNORE INTO wa_intake_consent(handle) VALUES(?)",(h,))
+                return control_reply("You opted in to updates for the complaint you are registering. Send STOP to cancel.",None)
+            return control_reply("WhatsApp updates enabled. Send STOP to turn them off.",cid)
         if "Latitude" in data and "Longitude" in data:
             lat,lon=float(data["Latitude"]),float(data["Longitude"])
             if not(-90<=lat<=90 and -180<=lon<=180):raise ValueError("Invalid pin")
@@ -262,6 +345,13 @@ async def turn(client,job,address):
                 reply="शिकायत "+result["case_id"]+" · दर्ज स्थिति: "+stage.replace("_"," ")+"."
             elif language=="hi" and body.casefold() in YES:
                 reply="आपकी शिकायत दर्ज है। संदर्भ "+result["case_id"]+"। स्थिति के लिए स्थिति लिखें। तत्काल खतरे में 112 पर कॉल करें।"
+            if result["state"]=="registered" and body.casefold() in YES:
+                case=row_for(db,result["case_id"])
+                decision=json.loads(case["current"] or "{}")
+                desk=wa_lifecycle.DESKS.get(decision.get("suggested_department"),{}).get("name")
+                reply+="\n"+" · ".join(filter(None,[decision.get("category"),decision.get("urgency"),desk]))
+                reply+=("\nअपडेट पाने की सहमति के लिए UPDATES ON लिखें। निजी वेबसाइट रसीद के लिए WEB लिखें।" if language=="hi" else
+                        "\nSend UPDATES ON to consent to complaint updates. Send WEB for your private website receipt.")
     return reply,result.get("case_id")
 
 async def process_one(client):
@@ -289,32 +379,47 @@ async def send_one(client):
         db.execute("UPDATE wa_jobs SET state='unknown' WHERE state='sending' AND next_at<=?",(now,))
         row=db.execute("SELECT j.*,s.address_cipher,(s.opted_in AND NOT EXISTS(SELECT 1 FROM wa_case_links l WHERE l.case_id=j.case_id AND (l.handle!=j.handle OR l.enabled=0))) AS opted_in,s.last_inbound,s.language FROM wa_jobs j JOIN wa_subscriptions s USING(handle) WHERE state='queued' AND next_at<=? ORDER BY j.id LIMIT 1",(now,)).fetchone()
         if not row:return False
+        if wa_lifecycle.stale(db,row):
+            db.execute("UPDATE wa_jobs SET state='superseded' WHERE id=?",(row["id"],))
+            return True
+        message=wa_lifecycle.body(db,row) if row["event"]!="reply" else None
         lease=uuid4().hex
         db.execute("UPDATE wa_jobs SET state='sending',lease=?,attempts=attempts+1,next_at=? WHERE id=?",(lease,now+90,row["id"]))
-    event=row["event"];cid=row["case_id"];sid=None
+    event=row["event"];cid=row["case_id"];sid=None;error_code=None
     form={"From":configured_sender(),"To":vault().decrypt(row["address_cipher"]).decode(),
           "StatusCallback":origin()+BASE+"/delivery?job="+str(row["id"])+"&ref="+lease}
     if event!="reply" and not row["opted_in"]:state="opted_out"
     elif now-row["last_inbound"]<86400:
         if event=="reply":form["Body"]=vault().decrypt(row["reply_cipher"]).decode()
-        else:form["Body"]=(f"आपकी शिकायत {cid} पर नया अपडेट उपलब्ध है। स्थिति के लिए STATUS लिखें।" if row["language"]=="hi" else f"TRIVENI case {cid}: {event.replace('_',' ')}. Send STATUS for your case.")
+        else:form["Body"]=message
         state="ready"
     else:
-        template=os.getenv("TWILIO_WHATSAPP_REMINDER_TEMPLATE_SID" if event=="overdue_review" else "TWILIO_WHATSAPP_UPDATE_TEMPLATE_SID","")
         state="template_unavailable"
-        if event!="reply" and re.fullmatch(r"HX[0-9a-fA-F]{32}",template):
+        try:
+            template=await wa_lifecycle.approved_template(client,mode(),event)
+        except (httpx.HTTPError,ValueError):
+            template=None
+            state="queued" if row["attempts"]<3 else "template_unavailable"
+        if template:
             form.update(ContentSid=template,ContentVariables=json.dumps({"1":cid}));state="ready"
     if state=="ready":
         account=os.environ["TWILIO_ACCOUNT_SID"]
         try:
             res=await client.post(f"https://api.twilio.com/2010-04-01/Accounts/{account}/Messages.json",data=form,auth=(account,os.environ["TWILIO_AUTH_TOKEN"]))
-            if res.status_code==429 and row["attempts"]<3:state="queued"
-            elif res.is_success:sid=res.json()["sid"];state="accepted"
-            else:state="failed"
+            if res.is_success:
+                sid=res.json()["sid"];state="accepted"
+            else:
+                error_code=str(res.status_code)
+                if res.status_code==429 and row["attempts"]<3:state="queued"
+                elif res.status_code>=500:state="unknown"
+                else:state="failed"
+        except (httpx.ConnectError,httpx.ConnectTimeout,httpx.PoolTimeout):
+            state="queued" if row["attempts"]<3 else "failed"
+            error_code="connection_unavailable"
         except (httpx.HTTPError,KeyError,ValueError):state="unknown"
     with connection(True) as db:
         changed=db.execute("UPDATE wa_jobs SET state=?,sid=coalesce(sid,?),next_at=?,reply_cipher=CASE WHEN ?='queued' THEN reply_cipher ELSE NULL END WHERE id=? AND state='sending' AND lease=?",(state,sid,now+30*2**row["attempts"],state,row["id"],lease)).rowcount
-        if cid and changed:audit(db,cid,"whatsapp_delivery","system",decision=state,evidence_refs=["wa:"+str(row["id"])])
+        if cid and changed:audit(db,cid,"whatsapp_delivery","system",decision=state,reason=error_code,evidence_refs=["wa:"+str(row["id"])])
     return True
 
 @router.post("/delivery")
@@ -329,7 +434,9 @@ async def callback(request:Request,job:int,ref:str):
         if old!=new and old not in {"read","failed","undelivered"} and (old in {"unknown","sending"} or STATES[state]>=(2 if old=="provider_sending" else STATES.get(old,0))) and not(old=="delivered" and state!="read"):
             # Provider 'queued' is an acceptance state; it must never re-enter the local send queue.
             db.execute("UPDATE wa_jobs SET sid=?,state=?,reply_cipher=NULL WHERE id=?",(sid,new,job))
-            if row["case_id"]:audit(db,row["case_id"],"whatsapp_delivery","system",decision=new,evidence_refs=["wa:"+str(job)])
+            if row["case_id"]:
+                code=form.get("ErrorCode","")
+                audit(db,row["case_id"],"whatsapp_delivery","system",decision=new,reason=code if re.fullmatch(r"[0-9]{3,6}",code) else None,evidence_refs=["wa:"+str(job)])
     return Response(status_code=204)
 
 async def drain():

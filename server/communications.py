@@ -99,6 +99,11 @@ def write(cid:str,body:Post,authorization:str=Header(default=""),x_case_token:st
         desk=(actor.split("/")[1] if actor.startswith("desk/") else actor)
         db.execute("INSERT INTO communication_posts VALUES(?,?,?,?,?,?,NULL)",(ref,row["incident_id"],body.channel,state,None,desk))
         audit(db,cid,kind,actor,decision={"channel":body.channel,"state":state},evidence_refs=[f"event:{ref}"])
+        if body.channel=="official":
+            for member in db.execute("SELECT id FROM triage_cases WHERE incident_id=? AND id!=?",(row["incident_id"],cid)):
+                # The thread already shares the original post. Each receipt needs its own notice and timeline entry.
+                event(db,member["id"],actor,kind,body.note)
+                audit(db,member["id"],kind,actor,decision={"channel":"official","state":"published"},evidence_refs=[f"event:{ref}"])
         if actor=="citizen":raise_signal(db,row,body.note,actor)
         return {"id":ref,"state":state}
 

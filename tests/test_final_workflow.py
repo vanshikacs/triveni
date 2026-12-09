@@ -12,12 +12,51 @@ import secrets
 import tempfile
 import time
 import unittest
+import asyncio
+from urllib.parse import parse_qs
+from twilio.request_validator import RequestValidator
 from unittest.mock import AsyncMock,patch
 import httpx
 from uuid import uuid4
 from fastapi.testclient import TestClient
 from server.main import app
 from server.notifications import deliver
+
+class MockWhatsApp:
+    """Signed inbound requests, real outbox and a local-only provider transport."""
+    def __init__(self, test):
+        from server import twilio_wa as wa
+        self.test, self.wa, self.seq, self.sent = test, wa, 0, []
+        self.origin, self.token, self.account = "https://exercise.example", "fixture-token", "AC"+"a"*32
+        self.status_code = 201
+        test.enterContext(patch.object(wa,"drain",new_callable=AsyncMock))
+        test.enterContext(patch.dict(os.environ,TWILIO_ACCOUNT_SID=self.account,TWILIO_AUTH_TOKEN=self.token,
+            TWILIO_WHATSAPP_FROM="+12025550100",TRIVENI_CHANNEL_SECRET="s"*40,
+            TRIVENI_WHATSAPP_MODE="sandbox",PUBLIC_BASE_URL=self.origin))
+
+    def inbound(self,number,body):
+        from server.cases import connection
+        self.seq+=1
+        sid="SM"+format(self.seq,"032x")
+        fields=dict(From="whatsapp:"+number,To=self.wa.configured_sender(),AccountSid=self.account,Body=body,MessageSid=sid)
+        path=self.wa.BASE+"/inbound"
+        sig=RequestValidator(self.token).compute_signature(self.origin+path,fields)
+        self.test.assertEqual(self.test.client.post(path,data=fields,headers={"X-Twilio-Signature":sig}).status_code,200)
+        asyncio.run(self.wa.process_one(None))
+        with connection() as db:
+            row=db.execute("SELECT reply_cipher FROM wa_jobs WHERE dedup=?",(sid,)).fetchone()
+            return self.wa.vault().decrypt(row[0]).decode()
+
+    def send(self):
+        def transport(req):
+            self.sent.append(parse_qs(req.content.decode()))
+            return httpx.Response(self.status_code,json={"sid":"SM"+uuid4().hex})
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+                for _ in range(100):
+                    if not await self.wa.send_one(client):return
+                raise AssertionError("Outbox did not drain")
+        asyncio.run(run())
 
 class FinalWorkflow(unittest.TestCase):
     def setUp(self):
@@ -456,6 +495,143 @@ class FinalWorkflow(unittest.TestCase):
             with connection() as db:
                 self.assertTrue(db.execute("SELECT answers FROM intake_answers WHERE case_id=?",(mobile_id,)).fetchone())
                 self.assertEqual(db.execute("SELECT original FROM wa_case_sources WHERE case_id=?",(mobile_id,)).fetchone()[0],"The water pipe has leaked for three days")
+
+    def test_website_number_consent_expiry_and_channel_failure(self):
+        from server.cases import connection,initialize
+        wa=MockWhatsApp(self)
+        create=dict(request_id=str(uuid4()),text="Fictional water leak beside the library entrance.",location_id=self.place)
+        with patch.dict(os.environ,TRIVENI_WHATSAPP_MODE=""):
+            cid=self.call("POST","/cases",self.owner,create)["id"]
+            path="/janvaani/twilio/cases/"+cid
+            self.call("POST",path+"/link",self.owner,{},503)
+        form={"number":"98765 00001","consent":True}
+        self.call("POST",path+"/link",self.owner,dict(form,consent=False),422)
+        self.call("POST",path+"/link",self.owner,dict(form,number="invalid"),422)
+        code=self.call("POST",path+"/link",self.owner,form)["code"]
+        with connection(True) as db:db.execute("UPDATE wa_pairing SET expires=0")
+        self.assertIn("expired",wa.inbound("+919876500001","LINK "+code))
+        code=self.call("POST",path+"/link",self.owner,form)["code"]
+        self.assertIn("expired",wa.inbound("+12025550103","LINK "+code))
+        self.assertFalse(self.call("GET",path+"/preferences",self.owner)["linked"])
+        self.assertIn("enabled",wa.inbound("+919876500001","LINK "+code))
+        self.assertIn("expired",wa.inbound("+919876500001","LINK "+code))
+        initialize()
+        with patch.dict(os.environ,TRIVENI_WHATSAPP_MODE=""):
+            prefs=self.call("GET",path+"/preferences",self.owner)
+            self.assertTrue(prefs["enabled"])
+            self.assertEqual(prefs["updates"][0]["state"],"channel_unavailable")
+        wa.status_code=400
+        wa.send()
+        self.assertEqual(self.call("GET",path+"/preferences",self.owner)["updates"][0]["state"],"failed")
+        self.call("POST",path+"/preferences",self.owner,dict(enabled=False))
+        self.assertFalse(self.call("GET",path+"/preferences",self.owner)["enabled"])
+        self.assertIn("enabled",wa.inbound("+919876500001","UPDATES ON "+cid))
+        self.assertTrue(self.call("GET",path+"/preferences",self.owner)["enabled"])
+        self.assertIn("unavailable",wa.inbound("+12025550103","UPDATES ON "+cid))
+        wa.status_code=201
+        case="/cases/"+cid
+        assessed=self.call("POST",case+"/process",self.owner,{})
+        self.call("POST","/officer"+case+"/decision",self.admin,
+                  dict(revision=assessed["revision"],category="water",urgency="P3",department="TRV-water-urban",
+                       location_id=self.place,reason="Inspection verified the municipal water asset."))
+        revision=self.call("GET",case+"/timeline",self.owner)["work"]["revision"]
+        result=self.call("POST","/officer"+case+"/action",self.admin,
+                         dict(action="accept",revision=revision,assignee="Pipe crew",note="Crew acknowledged the water complaint."))
+        proof=self.call("POST",case+"/evidence",self.admin,dict(caption="The repaired pipe held pressure during inspection."))["id"]
+        self.call("POST","/officer"+case+"/action",self.admin,
+                  dict(action="resolve",revision=result["revision"],evidence_id=proof,note="Repair submitted for confirmation."))
+        wa.send()
+        self.assertIn("rating",wa.inbound("+919876500001","YES, problem solved."))
+        self.assertIn("recorded",wa.inbound("+919876500001","5"))
+        self.assertEqual(self.call("GET",case+"/timeline",self.owner)["work"]["status"],"verified")
+        self.assertIn("complaint_closed",[j["event"] for j in self.call("GET",path+"/preferences",self.owner)["updates"]])
+        wa.inbound("+919876500001","NEW")
+        wa.inbound("+919876500001","A streetlight is broken near the fictional library.")
+        wa.inbound("+919876500001","YES")
+        code=wa.inbound("+919876500001","WEB").split()[-1]
+        ticket=self.call("POST","/janvaani/twilio/claim",{},dict(code=code))
+        new_cid="TC-"+ticket["request_id"].replace("-","")
+        new_path="/janvaani/twilio/cases/"+new_cid+"/preferences"
+        self.assertFalse(self.call("GET",new_path,{"X-Case-Token":ticket["token"]})["enabled"])
+
+    def test_outside_window_requires_approved_utility_and_one_receipt_variable(self):
+        from server.wa_lifecycle import approved_template
+        wa=MockWhatsApp(self)
+        sid="HX"+"a"*32
+        calls=[]
+        approval={"status":"approved","category":"UTILITY","content_type":"twilio/text"}
+        template={"sid":sid,"types":{"twilio/text":{"body":"Complaint {{1}} has a new update."}}}
+        def transport(request):
+            self.assertEqual(request.method,"GET")
+            calls.append(request.url.path)
+            body={"sid":sid,"account_sid":wa.account,"whatsapp":approval} if request.url.path.endswith("/ApprovalRequests") else template
+            return httpx.Response(200,json=body)
+        async def check():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+                self.assertIsNone(await approved_template(client,"sandbox","overdue_repair"))
+                self.assertEqual(calls,[])
+                self.assertEqual(await approved_template(client,"production","overdue_repair"),sid)
+                approval["status"]="pending"
+                self.assertIsNone(await approved_template(client,"production","overdue_repair"))
+                approval.update(status="approved",category="MARKETING")
+                self.assertIsNone(await approved_template(client,"production","overdue_repair"))
+                approval["category"]="UTILITY"
+                template["types"]["twilio/text"]["body"]="Appointment {{1}} at {{2}}"
+                self.assertIsNone(await approved_template(client,"production","overdue_repair"))
+        with patch.dict(os.environ,TWILIO_WHATSAPP_REMINDER_TEMPLATE_SID=sid):
+            asyncio.run(check())
+
+    def test_shared_incident_reminders_progress_and_whatsapp_feedback(self):
+        from server import demo
+        from server.cases import connection
+        from server.notifications import reminders
+        wa=MockWhatsApp(self)
+        with patch.dict(os.environ,TRIVENI_DEMO_MODE="1",TRIVENI_DEMO_SECRET=secrets.token_urlsafe(32),
+                        TRIVENI_OFFICER_TOKEN=secrets.token_urlsafe(32)):
+            asyncio.run(demo.seed())
+            tickets=[demo.receipt_for(f"D-{i:03}") for i in range(1,6)]
+        cases=["TC-"+t["request_id"].replace("-","") for t in tickets]
+        owners=[{"X-Case-Token":t["token"]} for t in tickets]
+        phones=[f"+1202555011{i}" for i in range(5)]
+        for cid,owner,phone in zip(cases,owners,phones):
+            path="/janvaani/twilio/cases/"+cid
+            code=self.call("POST",path+"/link",owner,dict(number=phone,consent=True))["code"]
+            self.assertIn("enabled",wa.inbound(phone,"LINK "+code))
+        cid=cases[0];path="/cases/"+cid
+        wa.send();wa.sent.clear()
+        def act(action,**kwargs):
+            rev=self.call("GET",path+"/timeline",owners[0])["work"]["revision"]
+            return self.call("POST","/officer"+path+"/action",self.admin,
+                             dict(action=action,revision=rev,note="Field team recorded the repair.",**kwargs))
+        act("accept",assignee="Repair desk");act("progress")
+        post=dict(channel="official",note="The inspected pipe joint needs a replacement seal.",request_id=str(uuid4()))
+        self.call("POST",path+"/communications",self.admin,post)
+        self.call("POST",path+"/communications",self.admin,post)
+        self.call("POST",path+"/communications",self.admin,dict(channel="private",note="Private receipt message."))
+        wa.send()
+        progress=[f for f in wa.sent if post["note"] in f["Body"][0]]
+        self.assertCountEqual([f["To"][0] for f in progress],["whatsapp:"+n for n in phones])
+        self.assertFalse(any("Private receipt message." in f["Body"][0] for f in wa.sent))
+        with connection(True) as db:
+            db.execute("UPDATE triage_cases SET received=received-? WHERE id=?",(120*3600,cid))
+        reminders();reminders()
+        for member,owner in zip(cases,owners):
+            notices=self.call("GET","/cases/"+member+"/notices",owner)["items"]
+            self.assertEqual(sum(n["event"]=="overdue_repair" for n in notices),1)
+            self.assertEqual(sum(n["event"]=="department_update" for n in notices),1)
+        proof=self.call("POST",path+"/evidence",self.admin,dict(caption="The replacement seal passed the field pressure test."))["id"]
+        act("resolve",evidence_id=proof);wa.send()
+        self.assertIn("rating",wa.inbound(phones[0],"NO"))
+        self.assertIn("recorded",wa.inbound(phones[0],"2 The joint still drips."))
+        detail=self.call("GET",path+"/timeline",owners[0])
+        self.assertEqual(detail["work"]["status"],"reopened")
+        self.assertEqual((detail["feedback"][0]["rating"],detail["feedback"][0]["outcome"]),(2,"disputed"))
+        self.assertFalse(self.call("GET","/cases/"+cases[1]+"/timeline",owners[1])["feedback"])
+        self.call("GET","/janvaani/twilio/officer/cases/"+cid+"/deliveries",self.auth["police"],status=404)
+        history=self.call("GET","/janvaani/twilio/officer/cases/"+cid+"/deliveries",self.admin)
+        self.assertTrue(any(j["event"]=="feedback_requested" and j["state"]=="accepted" for j in history))
+        self.assertTrue(any(j["event"]=="overdue_repair" and j["state"]=="superseded" for j in history))
+        self.assertNotIn(phones[0],json.dumps(history))
 
     def test_summary_access_schedule_and_email_retry(self):
         from server.cases import connection

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Headphones, Mic, Phone, Send, Square, Volume2 } from 'lucide-react';
 import { api, request, remember, type Ticket } from '../lib/live';
 import { useTask } from '../lib/workflow';
+import WhatsAppUpdates from '../components/WhatsAppUpdates';
 export function speak(text: string) {
   if (!window.speechSynthesis) throw Error('Spoken playback is unavailable on this device.');
   speechSynthesis.cancel();
@@ -121,25 +122,17 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
   );
 }
 type Reply = { reply: string; state: string; case_id: string | null };
-type ChannelUpdate={event:string;state:string;created:number};
 type Services={mode:string;open_url?:string;join_instruction?:string;telephone?:string};
 export default function JanVaani({caseId,receipt,jury=false}:{caseId?:string;receipt?:string;jury?:boolean}) {
-  const [updates,setUpdates]=useState<ChannelUpdate[]>([]);
   const [services,setServices]=useState<Services>({mode:'checking'});
-  const [code,setCode]=useState(''),[claim,setClaim]=useState(''),[linked,setLinked]=useState(false),[enabled,setEnabled]=useState(false);
-  const [refresh,reload]=useState(0),[linkedMessage,setLinkedMessage]=useState('');
+  const [claim,setClaim]=useState(''),[linkedMessage,setLinkedMessage]=useState('');
   const serviceTask=useTask();
-  const base='/janvaani/twilio',path=base+'/cases/'+caseId;
-  const headers={'X-Case-Token':receipt||''};
+  const base='/janvaani/twilio';
   useEffect(()=>{let live=true;
     request<Services>(base+'/status',{}).then(x=>live&&setServices(x)).catch(()=>live&&setServices({mode:'unavailable'}));
     return()=>{live=false;};
   },[]);
-  useEffect(()=>{let live=true;setCode('');setLinked(false);setEnabled(false);setUpdates([]);setLinkedMessage('');
-    if(caseId&&receipt)request<{linked:boolean;enabled:boolean;updates?:ChannelUpdate[]}>(path+'/preferences',{'X-Case-Token':receipt})
-      .then(v=>{if(live){setLinked(v.linked);setEnabled(v.enabled);setUpdates(v.updates||[]);}}).catch(()=>{});
-    return()=>{live=false;};
-  },[caseId,receipt,path,refresh]);
+  useEffect(()=>{setClaim('');setLinkedMessage('');},[caseId,receipt]);
   const [channel, setChannel] = useState<'telephone' | 'whatsapp'>('telephone'),
     [msg, setMsg] = useState(''),
     [reply, setReply] = useState<Reply | null>(null);
@@ -177,17 +170,11 @@ export default function JanVaani({caseId,receipt,jury=false}:{caseId?:string;rec
           : <strong>Twilio WhatsApp · {services.mode}</strong>}
         {services.mode==='sandbox'&&<p>{services.join_instruction || 'The account owner must provide the join phrase from Twilio Sandbox settings.'}</p>}
         {services.open_url&&<><a className="quiet-btn" href={services.open_url} target="_blank" rel="noreferrer">Open WhatsApp</a>
-          {caseId&&receipt&&<details><summary>Number verification and update preferences</summary>
-            <p>{linked?'Number verified for this receipt.':'Verify the number from your own WhatsApp conversation.'}</p>
-            {!linked&&<button disabled={serviceTask.busy} onClick={()=>void serviceTask.run(async()=>setCode((await request<{code:string}>(path+'/link',headers,{})).code))}>Connect WhatsApp number</button>}
-            {code&&<p>Send <code>LINK {code}</code> to TRIVENI within ten minutes. <button onClick={()=>reload(n=>n+1)}>Check verification</button></p>}
-            {linked&&<label><input type="checkbox" checked={enabled} disabled={serviceTask.busy} onChange={e=>{const next=e.target.checked;void serviceTask.run(async()=>{await request(path+'/preferences',headers,{enabled:next});setEnabled(next);});}}/> Receive updates for this complaint</label>}
-          </details>}
           <details><summary>Open a WhatsApp complaint here</summary><p>Send WEB in the WhatsApp conversation where you registered the complaint.</p>
             <label>Private receipt code<input className="field" value={claim} onChange={e=>setClaim(e.target.value)} autoComplete="off"/></label>
             <button disabled={!claim.trim()||serviceTask.busy} onClick={()=>void serviceTask.run(async()=>{const ticket=await request<Ticket>(base+'/claim',{},{code:claim.trim()});remember(ticket);setClaim('');setLinkedMessage('Receipt added to My Complaints.');window.dispatchEvent(new Event('triveni-account'));location.hash='#messages/TC-'+ticket.request_id.replaceAll('-','');})}>Open complaint</button>
           </details></>}
-        {updates.length>0&&<details><summary>WhatsApp update history</summary><ul>{updates.map((u,i)=><li key={i}>{u.event.replaceAll('_',' ')} · {u.state==='simulation_only'?'Demonstration only':u.state.replaceAll('_',' ')} · {new Date(u.created*1000).toLocaleString()}</li>)}</ul></details>}
+        {caseId&&receipt&&<WhatsAppUpdates key={caseId} cid={caseId} token={receipt}/>}
         {serviceTask.error&&<p role="alert">{serviceTask.error}</p>}{linkedMessage&&<p role="status">{linkedMessage}</p>}
       </section>
       <section className="channel-card"><h3><Phone size={16}/> Report by Telephone</h3>
