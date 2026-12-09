@@ -1,5 +1,6 @@
 import {departmentName} from '../lib/vera';
 import IncidentBrief from '../components/IncidentBrief';
+import WhatsAppUpdates from '../components/WhatsAppUpdates';
 import StatusAudio from '../components/StatusAudio';
 import { useEffect, useRef, useState } from 'react';
 import {lazy,Suspense} from 'react';
@@ -42,6 +43,7 @@ export function RecordView({detail,headers}:{detail:Detail;headers:Record<string
   const coords=detail.location.match(/GPS\s+(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
   return <div className="space-y-4 min-w-0">
     {headers.Authorization&&<IncidentBrief cid={detail.case.id} token={headers.Authorization} revision={detail.work.revision}/>}
+    {headers['X-Case-Token']&&<WhatsAppUpdates key={detail.case.id} cid={detail.case.id} token={headers['X-Case-Token']}/>}
     {!!detail.required_work?.length&&<section><h3>Required department work</h3>{detail.required_work.map(w=><p key={w.department}>{departmentName(w.department)} · {human(w.state)} · first review {w.due?dateTime(w.due):'pending'}</p>)}</section>}
     {detail.intake_answers?.length?<details><summary>Citizen clarification answers</summary>{detail.intake_answers.map(a=><p key={a.key}>{human(a.key)} · {a.value}</p>)}</details>:null}<StatusAudio cid={detail.case.id} headers={headers} brief={!!headers.Authorization}/>
     <p>Individual case status · <strong className={detail.case_status==='verified'?'status-pill verified':'status-pill'}>{human(detail.case_status)}</strong></p>

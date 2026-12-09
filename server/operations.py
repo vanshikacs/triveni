@@ -375,44 +375,50 @@ def feedback(cid:str,body:Feedback,x_case_token:str=Header(default="")):
     with connection(True) as db:
         row=row_for(db,cid)
         owner(row,x_case_token)
-        iid=row["incident_id"]
-        w=work(db,iid)
-        if w["cycle"]!=body.cycle or w["status"] not in {"awaiting_feedback","verified","reopened"}:
-            raise HTTPException(409,"This repair is unavailable for feedback.")
-        existing=db.execute("SELECT * FROM case_feedback WHERE case_id=? AND incident_id=? AND cycle=?",
-                            (cid,iid,body.cycle)).fetchone()
-        if existing and not(existing["outcome"]=="confirmed" and body.outcome=="disputed"):
-            raise HTTPException(409,"Feedback was already saved for this repair.")
-        if body.outcome=="disputed" and len(body.note)<3:
-            raise HTTPException(422,"Describe what still needs attention.")
-        db.execute("""INSERT INTO case_feedback(case_id,incident_id,cycle,at,outcome,rating,note) VALUES(?,?,?,?,?,?,?)
-                   ON CONFLICT(case_id,incident_id,cycle) DO UPDATE SET at=excluded.at,outcome=excluded.outcome,
-                   rating=excluded.rating,note=excluded.note""",(cid,iid,body.cycle,time.time(),body.outcome,body.rating,body.note))
-        ref=event(db,cid,"citizen","feedback_"+body.outcome,body.note or body.outcome)
-        audit(db,cid,"citizen_feedback_received","citizen",decision={"outcome":body.outcome,"rating":body.rating,"cycle":body.cycle},
-              previous={"outcome":existing["outcome"],"rating":existing["rating"]} if existing else None,evidence_refs=[f"event:{ref}"],reason_ref=f"event:{ref}")
-        status=w["status"]
-        if body.outcome=="disputed":
-            status="reopened"
-            audit(db,cid,"complaint_reopened","citizen",entity_type="incident",entity_id=iid,
-                  previous=w["status"],decision=status,reason_ref=f"event:{ref}")
-        elif w["status"]!="reopened" and db.execute("""SELECT count(*) FROM case_feedback WHERE incident_id=? AND cycle=? AND outcome='confirmed'""",
-                        (iid,body.cycle)).fetchone()[0]==len(members(db,iid)):
-            status="verified"
-        db.execute("UPDATE incident_work SET status=?,revision=revision+1 WHERE incident_id=?",(status,iid))
-        if status!=w["status"]:
-            for m in members(db,iid):
-                event(db,m["id"],"system","incident_"+status,"Coordinated repair status updated.")
-                audit(db,m["id"],"status_updated","system",entity_type="incident",entity_id=iid,previous=w["status"],decision=status,
-                      reason="Repair feedback changed the incident status.")
-        raise_signal(db,row,body.note,"citizen")
-        final=work(db,iid)["status"]
-        from .contributions import closed
-        if final=="verified":closed(db,members(db,iid),body.cycle)
-        db.execute("""INSERT INTO feedback_reviews(case_id,incident_id,cycle,outcome) VALUES(?,?,?,?)
-                      ON CONFLICT(case_id,incident_id,cycle) DO UPDATE SET outcome=excluded.outcome,state='pending',
-                      reviewed_by=NULL,example=NULL""",(cid,iid,body.cycle,body.outcome))
-        return {"status":final}
+        return record_feedback(db,row,body)
+
+
+def record_feedback(db,row,body):
+    """Apply a receipt owner's feedback in the caller's authorized transaction."""
+    cid=row["id"]
+    iid=row["incident_id"]
+    w=work(db,iid)
+    if w["cycle"]!=body.cycle or w["status"] not in {"awaiting_feedback","verified","reopened"}:
+        raise HTTPException(409,"This repair is unavailable for feedback.")
+    existing=db.execute("SELECT * FROM case_feedback WHERE case_id=? AND incident_id=? AND cycle=?",
+                        (cid,iid,body.cycle)).fetchone()
+    if existing and not(existing["outcome"]=="confirmed" and body.outcome=="disputed"):
+        raise HTTPException(409,"Feedback was already saved for this repair.")
+    if body.outcome=="disputed" and len(body.note)<3:
+        raise HTTPException(422,"Describe what still needs attention.")
+    db.execute("""INSERT INTO case_feedback(case_id,incident_id,cycle,at,outcome,rating,note) VALUES(?,?,?,?,?,?,?)
+               ON CONFLICT(case_id,incident_id,cycle) DO UPDATE SET at=excluded.at,outcome=excluded.outcome,
+               rating=excluded.rating,note=excluded.note""",(cid,iid,body.cycle,time.time(),body.outcome,body.rating,body.note))
+    ref=event(db,cid,"citizen","feedback_"+body.outcome,body.note or body.outcome)
+    audit(db,cid,"citizen_feedback_received","citizen",decision={"outcome":body.outcome,"rating":body.rating,"cycle":body.cycle},
+          previous={"outcome":existing["outcome"],"rating":existing["rating"]} if existing else None,evidence_refs=[f"event:{ref}"],reason_ref=f"event:{ref}")
+    status=w["status"]
+    if body.outcome=="disputed":
+        status="reopened"
+        audit(db,cid,"complaint_reopened","citizen",entity_type="incident",entity_id=iid,
+              previous=w["status"],decision=status,reason_ref=f"event:{ref}")
+    elif w["status"]!="reopened" and db.execute("""SELECT count(*) FROM case_feedback WHERE incident_id=? AND cycle=? AND outcome='confirmed'""",
+                    (iid,body.cycle)).fetchone()[0]==len(members(db,iid)):
+        status="verified"
+    db.execute("UPDATE incident_work SET status=?,revision=revision+1 WHERE incident_id=?",(status,iid))
+    if status!=w["status"]:
+        for m in members(db,iid):
+            event(db,m["id"],"system","incident_"+status,"Coordinated repair status updated.")
+            audit(db,m["id"],"status_updated","system",entity_type="incident",entity_id=iid,previous=w["status"],decision=status,
+                  reason="Repair feedback changed the incident status.")
+    raise_signal(db,row,body.note,"citizen")
+    final=work(db,iid)["status"]
+    from .contributions import closed
+    if final=="verified":closed(db,members(db,iid),body.cycle)
+    db.execute("""INSERT INTO feedback_reviews(case_id,incident_id,cycle,outcome) VALUES(?,?,?,?)
+                  ON CONFLICT(case_id,incident_id,cycle) DO UPDATE SET outcome=excluded.outcome,state='pending',
+                  reviewed_by=NULL,example=NULL""",(cid,iid,body.cycle,body.outcome))
+    return {"status":final}
 
 
 @router.post("/officer/cases/{cid}/recognition")

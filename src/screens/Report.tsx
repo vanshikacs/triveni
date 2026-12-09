@@ -1,6 +1,7 @@
 import StatusAudio from '../components/StatusAudio';
 import {departmentName} from '../lib/vera';
 import { ReceiptAssessment } from './CaseAssessment';
+import WhatsAppUpdates from '../components/WhatsAppUpdates';
 import { useEffect, useRef, useState } from 'react';
 import { AudioCapture, speak } from './JanVaani';
 import { Check, ChevronRight, ImagePlus, Loader2, MapPin, Mic, Square, Trash2, Waves } from 'lucide-react';
@@ -359,6 +360,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
 
       {!walkthrough ? <aside className="lg:col-span-5 panel p-5 space-y-3 self-start" aria-live="polite">
         <h2 className="font-display font-semibold">{live.record ? 'Complaint received' : 'Complaint receipt'}</h2>
+        {!sample&&<WhatsAppUpdates cid={live.record?.id} token={live.record?live.ticket?.token:undefined}/>}
         {live.record && <><div className="break-all">{live.record.id}</div>
           <p>{live.record.stage.replaceAll('_',' ')} {live.record.current?.urgency}</p>
           {(live.record.safety.length > 0 || live.record.current?.urgency === 'P1') &&

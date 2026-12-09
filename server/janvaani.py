@@ -99,7 +99,10 @@ async def conversation(channel,who,key,message,event_id):
                       (cid,time.time(),handle,state)).rowcount:
             if clarification:
                 db.execute("INSERT OR IGNORE INTO wa_case_sources(case_id,original) VALUES(?,?)",(cid,clarification["original"] or draft))
-            db.execute("INSERT OR IGNORE INTO wa_case_links SELECT ?,handle,opted_in FROM wa_subscriptions WHERE handle=?",(cid,handle))
+            db.execute("""INSERT OR IGNORE INTO wa_case_links
+                       SELECT ?,s.handle,s.opted_in AND EXISTS(SELECT 1 FROM wa_intake_consent a WHERE a.handle=s.handle)
+                       FROM wa_subscriptions s WHERE s.handle=?""",(cid,handle))
+            db.execute("DELETE FROM wa_intake_consent WHERE handle=?",(handle,))
             audit(db,cid,"channel_registered","citizen",decision=channel)
             if context and context["pending_photo"]:
                 evidence="EV-"+uuid4().hex

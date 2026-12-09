@@ -104,6 +104,8 @@ def initialize():
             db.executescript((Path(__file__).parent/"migrations/013_progress.sql").read_text(encoding="utf8"))
         if not db.execute("SELECT 1 FROM schema_versions WHERE version=14").fetchone():
             db.executescript((Path(__file__).parent/"migrations/014_wa_receipts.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=15").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/015_wa_lifecycle.sql").read_text(encoding="utf8"))
 
 def dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -640,6 +642,12 @@ def correct(cid: str, body: Correction, authorization: str = Header(default=""))
             db.execute("UPDATE triage_cases SET safety='[]' WHERE id=?",(cid,))
         db.execute("""UPDATE triage_cases SET current=?,incident_id=?,location_id=?,stage='reviewed',reviewed=1,lease=NULL,
                    lease_until=NULL,revision=revision+1 WHERE id=?""",(dump(effective),incident,loc,cid))
+        if before["suggested_department"] != body.department:
+            from .operations import event
+            note = "An officer updated the department routing for this complaint."
+            ref = event(db,cid,actor,"department_transferred",note)
+            audit(db,cid,"department_transferred",actor,previous={"department":before["suggested_department"]},
+                  decision={"department":body.department},evidence_refs=[f"event:{ref}"])
         audit(db,cid,"officer_decision",actor,previous={**before,"incident_id":row["incident_id"],"location":row["location_id"]},
               decision={**after,"incident_id":incident,"location":loc},reason=reason,danger_reassessed=body.danger_reassessed)
         if body.link_action=="reject":

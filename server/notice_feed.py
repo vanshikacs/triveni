@@ -7,6 +7,7 @@ router=APIRouter(prefix="/api")
 CITIZEN_EVENTS={"complaint_verified","complaint_rejected","issue_escalated","emergency_escalated","received","department_recommended","department_transferred","assignment_accepted","officer_assigned",
                 "clarification_requested","status_updated","department_update","staff_message","resolution_submitted",
                 "complaint_reopened","recognition_approved","contribution_credited","overdue_review","citizen_feedback_received"}
+CITIZEN_EVENTS.update({"sla_review_reminder","sla_repair_reminder","overdue_repair","feedback_requested"})
 
 class Mark(BaseModel):
     through:int=Field(ge=0)

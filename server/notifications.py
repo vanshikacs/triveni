@@ -20,7 +20,7 @@ EVENTS={"department_recommended","department_transferred","officer_assigned","em
 
 def enqueue(db,cid,action,key,fields):
     from .twilio_wa import queue_update
-    queue_update(db,cid,action,key)
+    queue_update(db,cid,action,key,fields)
     milestones={"department_recommended","department_transferred","officer_assigned","assignment_accepted","emergency_escalated",
                 "issue_escalated","status_updated","resolution_submitted","complaint_reopened","assistance_requested",
                 "child_ticket_created","support_work_closed","support_work_required","citizen_feedback_received"}
@@ -143,14 +143,31 @@ def reminders():
                                  (anchor,desk,f"department-summary/{desk}/{start}/{end}",now))
                 if added.rowcount:db.execute("INSERT INTO summary_notices VALUES(?,?)",(added.lastrowid,json.dumps(department_summary(db,cohort,desk,start,end),ensure_ascii=False)))
         for r in rows:
-            if r["first_review"] or not r["review_due"] or r["status"] in {"verified","rejected"}:continue
-            remaining=r["review_due"]-time.time()
+            if r["status"] in {"verified","rejected","awaiting_feedback"}:continue
+            repair = bool(r["first_review"])
+            if repair:
+                if r["priority"] not in {"P2","P3","P4"} or not r["department"]:continue
+                target_hours=int(os.getenv("TRIVENI_DEMO_REPAIR_HOURS") or 72)
+                if target_hours<=0:continue
+                due=r["received"]+target_hours*3600
+            else:
+                due=r["review_due"]
+            if due is None:continue
+            remaining=due-now
             if remaining>3600:continue
-            event="overdue_review" if remaining<=0 else "sla_review_reminder"
+            if repair:
+                event="overdue_repair" if remaining<=0 else "sla_repair_reminder"
+            else:
+                event="overdue_review" if remaining<=0 else "sla_review_reminder"
+            key=f"{event}/{r['incident_id']}/{due}/{int(max(0,-remaining)//(hours*3600))}"
             added=db.execute("INSERT OR IGNORE INTO notification_outbox(case_id,department,event,dedup,created) VALUES(?,?,?,?,?)",
-                    (r["cases"][0],r["department"],event,event+"/"+r["incident_id"]+"/"+str(r["review_due"])+"/"+str(int(max(0,-remaining)//(hours*3600))),time.time()))
+                    (r["cases"][0],r["department"],event,key,now))
             if added.rowcount:
-                for cid in r["cases"]:audit(db,cid,event,"system",decision=r["department"])
+                from .operations import event as timeline_event
+                from .wa_lifecycle import MESSAGES
+                for cid in r["cases"]:
+                    ref=timeline_event(db,cid,"system",event,MESSAGES[event][0])
+                    audit(db,cid,event,"system",decision={"department":r["department"],"demo_due":due},evidence_refs=[f"event:{ref}"])
 
 async def worker():
     next_check=0
