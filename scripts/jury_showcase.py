@@ -65,10 +65,14 @@ def run(port, workspace=None, seed_only=False):
                 password,secret,scene_json=stored.execute("SELECT password,secret,scenes FROM local_jury_seed").fetchone()
             scenes=json.loads(scene_json)
         else:password,secret=secrets.token_urlsafe(36),secrets.token_hex(32)
+        from server.showcase_cases import SCENES, seed_five
         officer,reviewer,water=[secrets.token_urlsafe(36) for _ in range(3)]
+        desk_accounts={"exercise_water":{"token":water,"department":"TRV-water-rural"}}
+        for slug,_,_,_,_,department,*_ in SCENES:
+            desk_accounts["featured_"+slug]={"token":secrets.token_urlsafe(36),"department":department}
         os.environ.update(TRIVENI_DATA_DB=str(path if baseline.exists() else seed_path),TRIVENI_SERVE_WEB="1",TRIVENI_DEMO_MODE="1",
             TRIVENI_DEMO_SECRET=secret,TRIVENI_OFFICER_TOKEN=officer,TRIVENI_REVIEWER_TOKEN=reviewer,
-            TRIVENI_DESK_ACCOUNTS=json.dumps({"exercise_water":{"token":water,"department":"TRV-water-rural"}}))
+            TRIVENI_DESK_ACCOUNTS=json.dumps(desk_accounts))
         import time
         directory=Path(root)/"exercise-facilities.json"
         desks={"police":"TRV-police","hospital":"TRV-health","fire":"TRV-fire","water":"TRV-water-urban",
@@ -88,6 +92,22 @@ def run(port, workspace=None, seed_only=False):
         from server.showcase_fixture import populate
         def copy_db(source,target):
             with closing(sqlite3.connect(source)) as src,closing(sqlite3.connect(target)) as dst:src.backup(dst)
+        def update_snapshot(target):
+            with closing(sqlite3.connect(target)) as stored:
+                saved=json.loads(stored.execute("SELECT scenes FROM local_jury_seed").fetchone()[0])
+            if {s["slug"] for s in saved.get("featured",[])}=={s[0] for s in SCENES}:
+                return saved
+            # Upgrade a copy so an interrupted first run leaves both cases and receipts intact.
+            staged=scratch/(target.stem+"-upgrade.sqlite3")
+            copy_db(target,staged)
+            os.environ["TRIVENI_DATA_DB"]=str(staged)
+            cases.initialize()
+            session=accounts.login(accounts.Credentials(alias="jury_reporter_0",password=password))
+            saved["featured"]=asyncio.run(seed_five("Bearer "+session["token"],"Bearer "+reviewer))
+            with closing(sqlite3.connect(staged)) as db,db:
+                db.execute("UPDATE local_jury_seed SET scenes=?",(json.dumps(saved),))
+            copy_db(staged,target)
+            return saved
         if not baseline.exists():
             scenes=asyncio.run(populate(password))
             with closing(sqlite3.connect(seed_path)) as seeded:
@@ -96,6 +116,9 @@ def run(port, workspace=None, seed_only=False):
                 seeded.commit()
             copy_db(seed_path,root/"baseline.pending")
             os.replace(root/"baseline.pending",baseline)
+        else:
+            scenes=update_snapshot(baseline)
+            if path.exists():update_snapshot(path)
         if not path.exists():
             copy_db(baseline,root/"recording.pending")
             os.replace(root/"recording.pending",path)
@@ -125,13 +148,21 @@ def run(port, workspace=None, seed_only=False):
                 result=accounts.login(accounts.Credentials(alias="jury_reporter_0",password=password))
                 return {"token":result["token"],**scenes}
             if role in {"water","supervisor"}:return cases.login("Bearer "+(water if role=="water" else reviewer))
+            if role.startswith("case-"):
+                scene=next((s for s in scenes["featured"] if "case-"+s["slug"]==role),None)
+                if scene:
+                    cid="TC-"+scene["request_id"].replace("-","")
+                    decision=cases.get_case(cid,scene["token"])["current"] or {}
+                    assigned=next((a for a in desk_accounts.values() if a["department"]==decision.get("suggested_department")),None)
+                    if assigned:return cases.login("Bearer "+assigned["token"])
+                    raise HTTPException(409,"Open the exercise supervisor to review this case's current assignment.")
             raise HTTPException(404)
         @app.post("/api/showcase/reset")
         def reset():
             copy_db(baseline,path)
             return {"reset":True}
         app.mount("/",real_app)
-        print(f"Fictional recording workspace ready at http://localhost:{port}/#samman",flush=True)
+        print(f"Five jury cases ready at http://localhost:{port}/#home",flush=True)
         uvicorn.run(app,host="127.0.0.1",port=port,access_log=False)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)

@@ -94,7 +94,7 @@ export default function JanSamman({ section }: { section?: string }) {
         ))}
       </nav>
       {['localhost', '127.0.0.1'].includes(location.hostname) && ['8000', '5173'].includes(location.port) && (
-        <a className="showcase-link" href="http://localhost:5174/#samman">
+        <a className="showcase-link" href="http://localhost:5176/#samman">
           Explore populated fictional rankings ↗
         </a>
       )}
