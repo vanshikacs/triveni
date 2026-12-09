@@ -1,3 +1,4 @@
+import { workspaceSession } from './lib/workspace';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { useStore } from './lib/store';
@@ -71,19 +72,21 @@ export default function App(){
   useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
   type Scenes={active:Ticket;multi:Ticket;historical_quarter:string;featured?:FeaturedCase[]};
   const [showcase,setShowcase]=useState<Scenes|null>(null),[exerciseError,setExerciseError]=useState('');
+  const [juryAvailable,setJuryAvailable]=useState(false);
   const [workspace,setWorkspace]=useState<WorkspaceKind>('checking');
   const [enteringDesk,setEnteringDesk]=useState(false);
   useEffect(()=>{let active=true;
-    request<{fictional_workspace?:boolean}>('/health',{}).then(h=>{
+    request<{fictional_workspace?:boolean;jury_available?:boolean}>('/health',{}).then(h=>{
       if(!active)return;
+      setJuryAvailable(!!h.jury_available);
       setWorkspace(h.fictional_workspace?'demo':'staff');
       if(h.fictional_workspace)void request<Scenes&{token:string}>('/showcase/enter/citizen',{},{}).then(s=>{
-        if(active){sessionStorage.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);s.featured?.forEach(remember);setShowcase(s);}
+        if(active){workspaceSession.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);s.featured?.forEach(remember);setShowcase(s);}
       }).catch(()=>{if(active)setExerciseError('Jury cases could not be loaded. Reload to retry.');});
     }).catch(()=>{if(active)setWorkspace('unavailable');});return()=>{active=false;};
   },[]);
-  async function demoRole(role:'water'|'supervisor'){
-    try{setExerciseError('');setStaff(await demoSession(role));location.hash=role==='water'?'#desk/'+pathFor(showcase!.active).slice(7):'#analytics';}
+  async function demoRole(role:'water'|'medical'|'supervisor'){
+    try{setExerciseError('');setStaff(await demoSession(role));location.hash=role==='water'?'#desk/'+pathFor(showcase!.active).slice(7):role==='medical'?'#desk':'#analytics';}
     catch{setExerciseError('Exercise sign-in unavailable. Reload to retry.');}
   }
   const legacy=seg==='walkthroughReport'||seg==='walkthroughCommand'||seg==='intelligence'||seg==='walkthrough'||(seg==='command'&&param?.startsWith('INC-'));
@@ -131,14 +134,14 @@ export default function App(){
   else if(seg==='samples')screen=<Samples/>;
   else if(seg==='walkthrough')screen=<Entry/>;
   else screen=<CitizenHome/>;
-  const demoReset=legacy?<button onClick={()=>ask({title:'Reset the demo?',body:<p>Restore the fictional walkthrough in this browser.</p>,confirm:'Reset demo',tone:'danger',onConfirm:()=>{reset();navigate('/');toast({tone:'success',text:'Demo reset. Simulated data restored.'});}})}>Reset demo</button>:null;
+  const demoReset=legacy?<button onClick={()=>ask({title:'Reset the demo?',body:<p>Restore the fictional walkthrough in this browser.</p>,confirm:'Reset demo',tone:'danger',onConfirm:()=>{reset();navigate('/');toast({tone:'success',text:'Demo reset. Simulated data restored.'});}})}>Reset demo</button>:juryAvailable?<a href="/jury-workspace/">Jury workspace</a>:null;
   return <InterfaceContext.Provider value={{locale,setLocale,staff}}><PortalShell key={(staff?.identity||'public')+(workspace==='demo'?'-exercise':'')} segment={seg} onLogout={logout} reset={demoReset} exercise={showcase&&<aside className="recording-banner"><details><summary>Demo environment</summary><div>
-    {!featured.length&&location.port==='5174'&&<a href="http://localhost:5176/#home">Open five jury cases and rankings</a>}
+    {!featured.length&&location.port==='5174'&&<a href="http://localhost:5188/#home">Open five jury cases and rankings</a>}
     {featured.map(scene=><button disabled={enteringDesk} key={scene.slug} onClick={()=>staff?void openDesk(scene):openReceipt(scene)}>{scene.title}</button>)}
     <a href={'#history/'+pathFor(showcase.active).slice(7)}>Repair receipt</a><a href={'#history/'+pathFor(showcase.multi).slice(7)}>Split tickets</a>
-    <button onClick={()=>void demoRole('water')}>Water desk</button><button onClick={()=>void demoRole('supervisor')}>Exercise supervisor</button>
+    <button onClick={()=>void demoRole('water')}>Water desk</button><button onClick={()=>void demoRole('medical')}>Medical desk</button><button onClick={()=>void demoRole('supervisor')}>Exercise supervisor</button>
     <button onClick={()=>{logout();location.hash='#samman';}}>Citizen view</button>
-    <button onClick={()=>ask({title:'Reset the fictional recording?',body:<p>Restore this local jury workspace to the seeded starting point.</p>,confirm:'Restore exercise',tone:'danger',onConfirm:async()=>{try{await request('/showcase/reset',{},{});sessionStorage.clear();location.hash='#samman';location.reload();}catch{setExerciseError('Reset failed. Please retry.');}}})}>Reset recording</button>
+    <button onClick={()=>ask({title:'Reset the fictional recording?',body:<p>Restore this fictional jury workspace to the seeded starting point.</p>,confirm:'Restore exercise',tone:'danger',onConfirm:async()=>{try{await request('/showcase/reset',{},{});workspaceSession.clear();location.hash='#samman';location.reload();}catch{setExerciseError('Reset failed. Please retry.');}}})}>Reset recording</button>
     </div></details></aside>}>
 
     {exerciseError&&<p role="alert">{exerciseError}</p>}

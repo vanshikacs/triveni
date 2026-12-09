@@ -29,7 +29,7 @@ def installed_voices():
         except HTTPException:pass
     return voices
 
-def run(port, workspace=None, seed_only=False):
+def run(port, workspace=None, seed_only=False, ready_file=None):
     import uvicorn
     from fastapi import FastAPI, Request, HTTPException
     from starlette.responses import Response
@@ -67,7 +67,8 @@ def run(port, workspace=None, seed_only=False):
         else:password,secret=secrets.token_urlsafe(36),secrets.token_hex(32)
         from server.showcase_cases import SCENES, seed_five
         officer,reviewer,water=[secrets.token_urlsafe(36) for _ in range(3)]
-        desk_accounts={"exercise_water":{"token":water,"department":"TRV-water-rural"}}
+        desk_accounts={"exercise_water":{"token":water,"department":"TRV-water-rural"},
+                      "exercise_medical":{"token":secrets.token_urlsafe(36),"department":"TRV-health"}}
         for slug,_,_,_,_,department,*_ in SCENES:
             desk_accounts["featured_"+slug]={"token":secrets.token_urlsafe(36),"department":department}
         os.environ.update(TRIVENI_DATA_DB=str(path if baseline.exists() else seed_path),TRIVENI_SERVE_WEB="1",TRIVENI_DEMO_MODE="1",
@@ -148,6 +149,7 @@ def run(port, workspace=None, seed_only=False):
                 result=accounts.login(accounts.Credentials(alias="jury_reporter_0",password=password))
                 return {"token":result["token"],**scenes}
             if role in {"water","supervisor"}:return cases.login("Bearer "+(water if role=="water" else reviewer))
+            if role=="medical":return cases.login("Bearer "+desk_accounts["exercise_medical"]["token"])
             if role.startswith("case-"):
                 scene=next((s for s in scenes["featured"] if "case-"+s["slug"]==role),None)
                 if scene:
@@ -162,13 +164,22 @@ def run(port, workspace=None, seed_only=False):
             copy_db(baseline,path)
             return {"reset":True}
         app.mount("/",real_app)
-        print(f"Five jury cases ready at http://localhost:{port}/#home",flush=True)
-        uvicorn.run(app,host="127.0.0.1",port=port,access_log=False)
+        config=uvicorn.Config(app,host="127.0.0.1",port=port,access_log=False)
+        with config.bind_socket() as sock:
+            bound=sock.getsockname()[1]
+            if ready_file:
+                dest=Path(ready_file)
+                staged=dest.with_suffix(".pending")
+                staged.write_text(str(bound))
+                os.replace(staged,dest)
+            print(f"Five jury cases ready at http://localhost:{bound}/#home",flush=True)
+            uvicorn.Server(config).run(sockets=[sock])
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=5174)
     parser.add_argument("--workspace",help="Dedicated local directory for the fictional jury database")
+    parser.add_argument("--ready-file",help=argparse.SUPPRESS)
     parser.add_argument("--seed-only",action="store_true")
     args=parser.parse_args()
-    run(args.port,args.workspace,args.seed_only)
+    run(args.port,args.workspace,args.seed_only,args.ready_file)
 

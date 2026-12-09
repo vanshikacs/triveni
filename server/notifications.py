@@ -66,7 +66,8 @@ def deliver():
             summary=db.execute("SELECT snapshot FROM summary_notices WHERE notice_id=?",(item["id"],)).fetchone()
         if os.getenv("TRIVENI_SMTP_HOST"):
             approved=json.loads(os.getenv("TRIVENI_APPROVED_DESK_EMAILS") or "{}")
-            recipient=(approved.get(item["department"]) if os.getenv("TRIVENI_GOV_EMAIL_AUTHORIZED")=="1" and os.getenv("TRIVENI_DEMO_MODE")!="1" else None) or os.getenv("TRIVENI_SMTP_SANDBOX_TO")
+            desk_recipient=approved.get(item["department"]) if os.getenv("TRIVENI_GOV_EMAIL_AUTHORIZED")=="1" and os.getenv("TRIVENI_DEMO_MODE")!="1" else None
+            recipient=desk_recipient or os.getenv("TRIVENI_SMTP_SANDBOX_TO")
             if not recipient:raise ValueError("No approved recipient")
             msg=EmailMessage()
             msg["Subject"]="TRIVENI · department workspace update"
@@ -83,7 +84,8 @@ def deliver():
                 msg.add_attachment(content,maintype="application",subtype="pdf",filename="TRIVENI-department-summary.pdf")
             if brief:
                 from .briefs import render
-                msg.add_attachment(render(brief,minimized=True,supporting_desk=supporting_desk),maintype="application",subtype="pdf",filename=f"TRIVENI-{item['case_id']}-v{brief['version']}.pdf")
+                attachment=render(brief,minimized=not desk_recipient,supporting_desk=supporting_desk,department_email=True)
+                msg.add_attachment(attachment,maintype="application",subtype="pdf",filename=f"TRIVENI-{item['case_id']}-v{brief['version']}.pdf")
             with smtplib.SMTP(os.environ["TRIVENI_SMTP_HOST"],int(os.getenv("TRIVENI_SMTP_PORT","587")),timeout=8) as smtp:
                 smtp.starttls(context=ssl.create_default_context())
                 if os.getenv("TRIVENI_SMTP_USER"):smtp.login(os.environ["TRIVENI_SMTP_USER"],os.environ["TRIVENI_SMTP_PASSWORD"])

@@ -19,7 +19,7 @@ def receipt_for(code):
     return {"request_id":str(rid),"token":token}
 
 
-async def seed():
+async def seed(*, blue_gate_location=""):
     if os.getenv("TRIVENI_DEMO_MODE")!="1" or len(os.getenv("TRIVENI_DEMO_SECRET",""))<32:
         raise ValueError("Use a demo instance with TRIVENI_DEMO_MODE=1 and TRIVENI_DEMO_SECRET of at least 32 characters.")
     officer=os.getenv("TRIVENI_OFFICER_TOKEN","")
@@ -37,7 +37,8 @@ async def seed():
             home="TI-"+cid[3:]
         if finished:
             continue
-        body=Intake(request_id=receipt["request_id"],text=r["text"],location_id=r["location_id"])
+        body=Intake(request_id=receipt["request_id"],text=r["text"],location_id=r["location_id"],
+                    location=blue_gate_location if idx<12 else "")
         receive(body,receipt["token"])
         case=await process(cid,receipt["token"],"")
         target=home if idx<12 else "TI-"+cid[3:]

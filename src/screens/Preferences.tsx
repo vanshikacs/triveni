@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 import { useEffect, useState } from 'react';
 import { api, request } from '../lib/live';
 import { readPhoto, useTask } from '../lib/workflow';
@@ -27,7 +28,7 @@ function apply(p: Settings) {
 }
 export default function Preferences() {
   const { locale, setLocale } = useInterface(),
-    [token, setToken] = useState(sessionStorage.getItem('triveni-citizen-session') || ''),
+    [token, setToken] = useState(workspaceSession.getItem('triveni-citizen-session') || ''),
     [p, set] = useState<Settings>(defaults);
   const [ready, setReady] = useState(false),
     [msg, setMsg] = useState(''),
@@ -73,7 +74,7 @@ export default function Preferences() {
     refreshPhoto((v) => v + 1);
   }
   useEffect(() => {
-    const f = () => setToken(sessionStorage.getItem('triveni-citizen-session') || '');
+    const f = () => setToken(workspaceSession.getItem('triveni-citizen-session') || '');
     window.addEventListener('triveni-account', f);
     return () => window.removeEventListener('triveni-account', f);
   }, []);
@@ -90,7 +91,7 @@ export default function Preferences() {
           large_text: localStorage.getItem('triveni-large_text') === 'true',
           reduce_motion: localStorage.getItem('triveni-reduce_motion') === 'true',
           notifications: localStorage.getItem('triveni-notifications') !== 'false',
-          ...JSON.parse(sessionStorage.getItem('triveni-guest-preferences') || '{}'),
+          ...JSON.parse(workspaceSession.getItem('triveni-guest-preferences') || '{}'),
         });
     result
       .then((v) => {
@@ -130,7 +131,7 @@ export default function Preferences() {
             void task.run(async () => {
               if (token) await request('/citizen/profile', { Authorization: 'Bearer ' + token }, p);
               else
-                sessionStorage.setItem(
+                workspaceSession.setItem(
                   'triveni-guest-preferences',
                   JSON.stringify({ ...p, public_ranking: false }),
                 );

@@ -62,7 +62,7 @@ def check(url,db,officer,reviewer):
         expect(page.get_by_role("button",name="Load OpenStreetMap")).to_be_visible()
         page.route("https://tile.openstreetmap.org/**",lambda route:route.abort())
         page.get_by_role("button",name="Load OpenStreetMap").click()
-        expect(page.get_by_label("Tactical incident map")).to_be_visible()
+        expect(page.get_by_role("region",name="Incident Map",exact=True).locator(".leaflet-container")).to_be_visible()
         expect(page.locator(".vera-marker")).to_have_count(1)
         expect(page.get_by_text("Street tiles unavailable.",exact=False)).to_be_visible()
         secure={"overview":".metric-grid","command":"main fieldset","priority":".queue-card","desk":".action-panel",

@@ -6,7 +6,9 @@ import wave
 import httpx
 from playwright.sync_api import sync_playwright, expect
 
-URL="http://127.0.0.1:5174"
+URL=os.getenv("TRIVENI_LOCAL_JURY_TEST_URL","http://127.0.0.1:5188").rstrip("/")
+from urllib.parse import urlsplit
+if urlsplit(URL).hostname not in {"127.0.0.1","localhost"}:raise ValueError("This snapshot test requires a dedicated loopback jury workspace.")
 def check_staff_entry(browser):
     page=browser.new_page()
     try:

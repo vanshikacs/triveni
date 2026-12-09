@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 import { useEffect,useState } from 'react';
 import { request } from '../lib/live';
 import { human,useTask } from '../lib/workflow';
@@ -16,10 +17,10 @@ const routes=[
 type View={area?:string;quality?:number|null;reviewed?:number;minimum?:number;recurring?:number;peer_groups?:number;correspondence?:string[];performance?:Record<string,{verified:number;incidents:number;ratings_received:number;demo_quality_score:number|null}>;scenario:string;step:number;total:number;cases:number;incidents:number;case_id?:string;incident_id?:string;events:string[];messages?:string[];status?:string;owner?:string;department?:string;linked?:number[];recognition?:{points:number};original?:{category:string;suggested_department:string|null};assessment?:{category:string;urgency:string;summary:string}};
 export default function Jury(){
   const {locale}=useInterface(),t=(a:string,b:string)=>words(locale,a,b);const task=useTask();
-  const [key,setKey]=useState(()=>sessionStorage.getItem('triveni-jury')||''),[v,setV]=useState<View|null>(null);
+  const [key,setKey]=useState(()=>workspaceSession.getItem('triveni-jury')||''),[v,setV]=useState<View|null>(null);
   const h={'X-Jury-Token':key};const selected=routes.find(r=>r[0]===v?.scenario);
   useEffect(()=>{if(key)void task.run(async()=>setV(await request('/jury/session',{'X-Jury-Token':key})));},[key]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function start(s:string){const result=await request<View&{token:string}>('/jury/start',{},{scenario:s});sessionStorage.setItem('triveni-jury',result.token);setV(result);setKey(result.token);}
+  async function start(s:string){const result=await request<View&{token:string}>('/jury/start',{},{scenario:s});workspaceSession.setItem('triveni-jury',result.token);setV(result);setKey(result.token);}
   return <section className="citizen-page ops"><h1>{t('Explore TRIVENI AI — Jury Demonstration','त्रिवेणी एआई का जूरी प्रदर्शन')}</h1><a className="quiet-btn" href="#exercise/overview">Explore the fictional department workspace →</a>
     <p>{t('Fictional records in a private sandbox. Each step runs an internal case action.','निजी अभ्यास क्षेत्र में काल्पनिक रिकॉर्ड। हर चरण एक आंतरिक कार्रवाई चलाता है।')}</p>
     {(['localhost','127.0.0.1'].includes(location.hostname)&&['8000','5173'].includes(location.port))&&<a className="primary-link" href="http://localhost:5174/#samman">Open populated jury workspace</a>}
@@ -35,6 +36,6 @@ export default function Jury(){
       {v.original&&<p>Original recommendation · {v.original.category} · {v.original.suggested_department||'Review'}<br/>Current decision · {v.assessment?.category} · {v.department||'Review'}</p>}
       <details><summary>{t('Decision history','निर्णय इतिहास')}</summary><ol>{v.events.map((e,i)=><li key={i}>{human(e)}</li>)}</ol></details></>}
       {v.step<v.total&&<Button disabled={task.busy} onClick={()=>void task.run(async()=>setV(await request('/jury/advance',h,{step:v.step})))}>{selected?.[3][v.step]}</Button>}
-      <Button disabled={task.busy} onClick={()=>void task.run(async()=>{await request('/jury/reset',h,{});sessionStorage.removeItem('triveni-jury');setV(null);setKey('');})}>{t('Reset my fictional exercise','अपना काल्पनिक अभ्यास रीसेट करें')}</Button></article>}
+      <Button disabled={task.busy} onClick={()=>void task.run(async()=>{await request('/jury/reset',h,{});workspaceSession.removeItem('triveni-jury');setV(null);setKey('');})}>{t('Reset my fictional exercise','अपना काल्पनिक अभ्यास रीसेट करें')}</Button></article>}
     {task.error&&<p role="alert">{task.error}</p>} <a href="#walkthrough">{t('Open the fictional browser walkthrough','काल्पनिक ब्राउज़र प्रदर्शन खोलें')}</a></section>;
 }

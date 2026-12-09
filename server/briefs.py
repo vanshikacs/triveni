@@ -1,4 +1,4 @@
-"""Versioned department briefs. The email attachment contains only structured case metadata."""
+"""Versioned department briefs with recipient-specific email fields."""
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -83,11 +83,18 @@ def capture(db,cid):
     db.execute("INSERT INTO incident_briefs(case_id,version,fingerprint,created,snapshot) VALUES(?,?,?,unixepoch(),?)",(cid,old["version"]+1 if old else 1,fp,serialized))
     return db.execute("SELECT * FROM incident_briefs WHERE id=last_insert_rowid()").fetchone()
 
-def render(row, minimized=False, supporting_desk=None):
+def render(row, minimized=False, supporting_desk=None, department_email=False):
     fields=json.loads(row["snapshot"])
     title=fields.get("Document type","Initial Incident Brief")
     keys=["Case","Incident","Received","Issue","Severity","Primary desk","Supporting desks","Current status","Administrative area","Administrative identifier","Linked reports","Department actions","Assigned responsibilities","First review target (demonstration)","First review status","Evidence items","Next action"]
-    if not minimized:
+    if minimized:
+        # Free-text summaries can quote the reporter. Relay structured assessment facts
+        # to the test inbox and keep the original wording behind the receipt/desk gate.
+        fields["Assessment overview"]=f'{fields.get("Issue","Awaiting classification")} · {fields.get("Severity","Under review")} · {fields.get("Verification status","Awaiting verification")}'
+        keys+=["Assessment overview","Elapsed at last activity","Audit timeline"]
+    elif department_email:
+        keys+=["Assessment summary","Elapsed at last activity","Audit timeline"]
+    else:
         keys+=["Elapsed at last activity","Original report","Assessment summary","Severity evidence","Citizen-reported evidence","Officer verification","Missing or uncertain","Reported coordinates","Reported duration","Clarification answers","Verification status","Department updates","Citizen responses","Escalations","Resolution evidence","Audit timeline"]
     origin=(os.getenv("TRIVENI_PUBLIC_ORIGIN") or os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
     if supporting_desk:

@@ -1,3 +1,4 @@
+import { workspaceSession } from './workspace';
 import directory from '../../data/department_directory.json';
 import type { Detail, Work } from './workflow';
 
@@ -97,7 +98,7 @@ export type DemoEvent = { at: number; kind: string; note: string; actor: string 
 export type DemoChanges = Record<string, DemoEvent[]>;
 export function readChanges(): DemoChanges {
   try {
-    return JSON.parse(sessionStorage.getItem('triveni-vera-exercise') || '{}');
+    return JSON.parse(workspaceSession.getItem('triveni-vera-exercise') || '{}');
   } catch {
     return {};
   }
@@ -185,8 +186,8 @@ const examples: Example[] = [
 ];
 export function demoRows(changes: DemoChanges): Incident[] {
   const key = 'triveni-vera-exercise-start';
-  const base = Number(sessionStorage.getItem(key)) || Math.floor(Date.now() / 1000);
-  sessionStorage.setItem(key, String(base));
+  const base = Number(workspaceSession.getItem(key)) || Math.floor(Date.now() / 1000);
+  workspaceSession.setItem(key, String(base));
   return examples.map(
     ([id, cat, summary, address, department, priority, score, lat, lon, status, members], i) => {
       const received = base - [68, 81, 92, 61, 132, 300][i] * 60;

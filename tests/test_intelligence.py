@@ -34,6 +34,14 @@ class SafetyTests(unittest.TestCase):
         self.assertIsNone(decision.location)
         self.assertIsNone(decision.suggested_department)
 
+    def test_uncertain_sparks_and_road_obstruction(self):
+        hits,flags=safety("खंभे पर चिनगारी है कि नाहीं पता नाहीं।")
+        self.assertIn("live_wire",[hit[0] for hit in hits])
+        self.assertIn("possible_immediate_danger",flags)
+        self.assertFalse(safety("अब चिनगारी नहीं दिख रही।")[0])
+        self.assertIn("road_collision",[hit[0] for hit in safety("A collision has blocked the main highway.")[0]])
+        self.assertFalse(safety("Two entries have a database key collision.")[0])
+
 
 class AdapterTests(unittest.IsolatedAsyncioTestCase):
     async def test_timeouts_use_bounded_fallback(self):
