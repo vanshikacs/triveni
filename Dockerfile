@@ -16,6 +16,7 @@ WORKDIR /app
 COPY server/requirements.txt server/constraints-tested.txt ./server/
 RUN pip install --no-cache-dir -r server/requirements.txt -c server/constraints-tested.txt
 COPY server server
+COPY scripts/jury_showcase.py scripts/jury_voice.py ./scripts/
 COPY data data
 COPY --from=web /app/dist dist
 ENV TRIVENI_SERVE_WEB=1 PYTHONUNBUFFERED=1

@@ -6,7 +6,7 @@ import zlib
 import httpx
 
 def check(port):
-    expected={"water":("TRV-water-urban","in_progress"),"power":("TRV-power","clarification_required"),"road":("TRV-roads","assigned"),
+    expected={"water":("TRV-water-urban","in_progress"),"power":("TRV-power","clarification_required"),"road":("TRV-roads","escalated"),
               "sanitation":("TRV-sanitation","verified"),"traffic":("TRV-police","escalated")}
     with httpx.Client(base_url=f"http://127.0.0.1:{port}/api/",trust_env=False,timeout=40) as client:
         def get(path,headers=None):
@@ -33,6 +33,21 @@ def check(port):
             staff=get("officer/command-center/"+cid,scoped)
             iid=details["case"]["incident_id"];parents.add(iid)
             assert staff["case"]["incident_id"]==iid and staff["work"]["status"]==status
+            if s["slug"]=="water":
+                assert details["credibility"]["independent_receipts"]==12
+            if s["slug"]=="power":
+                assert details["case"]["current"]["language"]=="awa" and "live_wire" in details["case"]["safety"]
+            if s["slug"]=="road":
+                assert details["case"]["current"]["language"]=="bho" and any(e["kind"]=="overdue_repair" for e in details["timeline"])
+                evidence=next(e for e in details["evidence"] if e["photo"])
+                photo=client.get("cases/"+cid+"/evidence/"+evidence["id"],headers=owner)
+                assert photo.status_code==200 and photo.content.startswith(b"\xff\xd8")
+            if s["slug"]=="sanitation":
+                assert details["credits"] and any(r["outcome"]=="confirmed" for r in details["feedback"])
+            if s["slug"]=="traffic":
+                assert details["case"]["current"]["urgency"]=="P1" and "road_collision" in details["case"]["safety"]
+                assert any(e["kind"]=="assistance_acknowledged" for e in details["timeline"])
+                assert any(w["department"]=="TRV-health" and w["state"]=="open" for w in details["required_work"])
             other=next(item for item in scenes if item["slug"]!=s["slug"] and item["slug"]!="traffic")
             other_id="TC-"+other["request_id"].replace("-","")
             assert client.get("officer/command-center/"+other_id,headers=scoped).status_code in (403,404)

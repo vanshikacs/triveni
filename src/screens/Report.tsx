@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 import StatusAudio from '../components/StatusAudio';
 import {departmentName} from '../lib/vera';
 import { ReceiptAssessment } from './CaseAssessment';
@@ -67,8 +68,8 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
     document.getElementById(id)?.focus({preventScroll:true});},[walkthrough,mode]);
   const live = useReceipt(!walkthrough);
   const draftKey='triveni-opt-in-draft';
-  const [keepDraft,setKeepDraft]=useState(!walkthrough && !!sessionStorage.getItem(draftKey));
-  const [text, setText] = useState(walkthrough ? SAMPLE_COMPLAINTS[0].text : sessionStorage.getItem(draftKey)||'');
+  const [keepDraft,setKeepDraft]=useState(!walkthrough && !!workspaceSession.getItem(draftKey));
+  const [text, setText] = useState(walkthrough ? SAMPLE_COMPLAINTS[0].text : workspaceSession.getItem(draftKey)||'');
   const [gpsStatus,setGpsStatus]=useState(''),[devicePosition,setDevicePosition]=useState('');
   function applyPin(pin:string){setLocation(v=>[v.replace(/GPS .*/,'').trim().slice(0,220),pin].filter(Boolean).join(' '));setGpsStatus('Incident position added. You can edit it before submission.');}
   const [attachment,setAttachment]=useState<{file:File;id:string}|null>(null);
@@ -77,7 +78,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
     await request(pathFor(t)+'/evidence',headersFor(t),{upload_id:attachment.id,image:await readPhoto(attachment.file),caption:text.trim().length>=4?text.trim().slice(0,500):'Citizen photo · '+text.trim()});
     setAttachment(null);
   }
-  useEffect(()=>{if(walkthrough)return;if(keepDraft && !live.record)sessionStorage.setItem(draftKey,text);else sessionStorage.removeItem(draftKey);},[keepDraft,text,live.record,walkthrough]);
+  useEffect(()=>{if(walkthrough)return;if(keepDraft && !live.record)workspaceSession.setItem(draftKey,text);else workspaceSession.removeItem(draftKey);},[keepDraft,text,live.record,walkthrough]);
   const [location, setLocation] = useState(walkthrough ? 'Sarai Devipur, Haidergarh, Barabanki' : '');
   const [locationId, setLocationId] = useState('');
   const [showLocation,setShowLocation]=useState(false);

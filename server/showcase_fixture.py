@@ -13,7 +13,7 @@ NAMES=("Sakhi Indigo","Sakhi Neem","Sakhi Lotus","Sakhi Amber","Sakhi Banyan","S
 
 async def populate(password):
     admin="Bearer "+os.environ["TRIVENI_REVIEWER_TOKEN"]
-    await pipeline_seed()
+    await pipeline_seed(blue_gate_location="Fictional blue gate, Gomti Nagar, Lucknow GPS 26.851, 81.001 (reported accuracy ±15 m)")
     people=[]
     for i,name in enumerate(NAMES):
         login=accounts.Credentials(alias=f"jury_reporter_{i}",password=password)
@@ -85,6 +85,14 @@ async def populate(password):
             await report(f"map-{group}-{issue}",description+f" at exercise marker {group+1}-{index+1}.",
                          "municipal_corporation-249234",index+1,
                          f"Fictional exercise site {group+1}, GPS {lat+index*.0004:.4f}, {lon+index*.0004:.4f}")
+    # A separate, earlier clearance at the same site makes the returning waste inspectable.
+    with patch("time.time",return_value=actual-14*86400):
+        older,receipt=await report("garden-lane-previous","Garbage is accumulating again at the garden lane collection point.",
+            "municipal_corporation-249234",2,"Fictional Garden lane, Indira Nagar, Lucknow GPS 26.886, 80.996")
+        action(older,"accept","The sanitation desk acknowledged the earlier accumulation.")
+        proof=operations.upload(older,operations.Evidence(caption="Exercise inspection recorded the earlier collection."),admin,"")
+        action(older,"resolve","Earlier collection completed.",evidence_id=proof["id"])
+        operations.feedback(older,operations.Feedback(cycle=1,outcome="confirmed",rating=4,note="The collection point was clear on this visit."),receipt["token"])
     from .showcase_cases import seed_five
     featured=await seed_five(people[0],admin)
     return {"active":active,"multi":multi,"historical_quarter":quarter,"featured":featured}

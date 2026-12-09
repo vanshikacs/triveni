@@ -1,6 +1,6 @@
 {
   "engine_files_sha256": {
-    "intelligence.py": "eefeee8313b4276a274e5331dd3d3a928147c050dccb94c1cb6b542411ec6d37",
+    "intelligence.py": "aff592b1c0024f8fdf828ed156adba3624822d65a4176a539c20a834ffce632a",
     "model.py": "70ccfc13900395937c4595da9d370f7c0551669fb05e44afb8682cf8714b6833"
   },
   "regression": {
@@ -32,8 +32,8 @@
       "emergency_false_positives": [
         "E-008"
       ],
-      "latency_ms_p50": 0.2,
-      "latency_ms_p95": 0.92,
+      "latency_ms_p50": 0.15,
+      "latency_ms_p95": 3.14,
       "estimated_api_cost_usd_per_case": 0,
       "emergency_recall": 0.1429
     },
@@ -605,16 +605,14 @@
       "correct_pairs": 3,
       "incident_link_precision": 1.0,
       "incident_link_recall": 1.0,
-      "latency_ms_p50": 1.66,
-      "latency_ms_p95": 2.42,
+      "latency_ms_p50": 1.87,
+      "latency_ms_p95": 3.82,
       "estimated_api_cost_usd_per_case": 0.0,
       "provider_failures": 0
     },
     "hybrid": {
       "status": "not_run",
-      "reason": "provider_http_429",
-      "model": "gpt-4o-mini",
-      "probe_attempts": 2
+      "reason": "live_not_requested"
     }
   },
   "blind": {
@@ -649,8 +647,8 @@
         "B-006",
         "B-012"
       ],
-      "latency_ms_p50": 0.27,
-      "latency_ms_p95": 1.72,
+      "latency_ms_p50": 0.28,
+      "latency_ms_p95": 2.25,
       "estimated_api_cost_usd_per_case": 0,
       "emergency_recall": 0.0
     },
@@ -1222,16 +1220,14 @@
       "correct_pairs": 0,
       "incident_link_precision": null,
       "incident_link_recall": null,
-      "latency_ms_p50": 1.47,
-      "latency_ms_p95": 1.68,
+      "latency_ms_p50": 1.6,
+      "latency_ms_p95": 1.86,
       "estimated_api_cost_usd_per_case": 0.0,
       "provider_failures": 0
     },
     "hybrid": {
       "status": "not_run",
-      "reason": "provider_http_429",
-      "model": "gpt-4o-mini",
-      "probe_attempts": 2
+      "reason": "live_not_requested"
     }
   },
   "workflow_checks": {

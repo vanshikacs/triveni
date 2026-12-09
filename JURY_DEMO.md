@@ -1,54 +1,79 @@
 # TRIVENI AI jury recording
 
-**Open [Five jury cases](http://localhost:5176/#home).** The citizen dashboard and [staff overview](http://localhost:5176/#overview) list the water pipeline, electricity pole, pothole, waste collection and traffic collision. Choose **Citizen receipt** or **Staff case** on any row to open the same record. Staff case signs into the assigned exercise department. Both views link back to all five cases.
+Open the **five jury cases** on Home. Each row opens a citizen receipt or signs into its assigned exercise department. Use two tabs to show the same case from both sides. Staff updates, citizen feedback, documents, rankings and the map all read the same fictional database.
 
-Open [Jan Samman](http://localhost:5176/#samman), [citizen rankings](http://localhost:5176/#samman/citizens) or [department performance](http://localhost:5176/#samman/departments) from the case list. Scores use the workspace's reviewed fictional records. The regular [citizen portal](http://localhost:5173/) and [staff sign-in](http://localhost:5173/#desk) use the operational database.
+[Local jury workspace](http://localhost:5188/#home) · [Hosted jury workspace after release](https://triveni-production.up.railway.app/jury-workspace/#home) · [Ordinary portal and JanVaani](https://triveni-production.up.railway.app/#messages)
 
-## Prepare the recording
-
-From the project root, with the documented Python environment and frontend dependencies installed, run the following in PowerShell.
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install espeakng-loader==0.2.4
-npm.cmd run build
-.\.venv\Scripts\python.exe -m scripts.jury_showcase --workspace "$env:TEMP\triveni-jury-channels-v1" --port 5176
-```
-
-Wait for “Fictional recording workspace ready.” Generation takes roughly one to two minutes on the tested laptop. Use headphones and capture system audio. The optional eSpeak NG package generates English and Hindi speech locally. Its synthetic voice can sound mechanical. Without it, playback requires a matching installed device voice. The transcript remains available in either case. [Voice package](https://pypi.org/project/espeakng-loader/)
-
-**Demo environment → Reset recording → Restore exercise** restores the private starting snapshot. Reset before each take. Open a second tab at the same jury address for the water desk. Each tab has its own role and shares the exercise database. Keep the recordings fictional.
-
-## Four-minute take
-
-| Time | Click or say | Show the result |
+| Showcase | Receipt ID | Evidence to show |
 |---|---|---|
-| 0:00–0:30 | Open **Report → Try in your language → Bhojpuri**. Read “हमनी के गाँव में तीन दिन से पानी नइखे आवत।” Choose **Start my own report**, paste the wording, select Harpalpur village, **Review the assessment** and submit. | Show the new receipt, the water assessment and the rural drinking-water desk. Keep its case ID. Under **Profile → Link my receipts**, associate it with the fictional account. |
-| 0:30–0:55 | Choose **New report**. Paste “The road is broken; the water pipe leaks; the streetlight is not working.” Select Harpalpur, review, submit and open the receipt. For a shorter take, choose **Demo environment → Split tickets**. | The original report is preserved. Road, water and streetlight have independent case IDs, proposed desks and statuses. |
-| 0:55–1:20 | Under **Track**, select the Bhojpuri receipt from scene 1 and **Listen to summary / शिकायत की स्थिति सुनें**. Choose हिन्दी, press **Play**, then **Pause**, **Resume** or **Stop**. | The case ID, issue, desk and current stage come from the stored case. The same player is available after registration and on complaint cards. |
-| 1:20–1:55 | In the second tab choose **Water desk**, then open the scene 1 case by ID from the inbox. Select **Accept responsibility**, give a reason and **Save incident action**. Choose **Record field progress** and save. Open the selected complaint’s **Messages → Department Updates** and post “The field crew inspected the village service point.” | Show the authorized desk, severity, elapsed time, demonstration SLA and two recorded actions. The staff timeline retains the original report. |
-| 1:55–2:20 | In the citizen tab open the case conversation and **Department Updates → Listen to update → Play**. Open the case pin in **Map View** from the desk tab. | The original staff message survives refresh. The reported pin belongs to this incident. With map tiles unavailable, use the coordinate and location details. |
-| 2:20–2:55 | In **Water desk**, choose **Submit completed repair → Add field evidence**. Enter a fictional repair caption, save it, select the evidence and **Save incident action**. In the citizen tab reopen the same receipt under **Track → Review repair → Problem resolved → Submit feedback**. | The status moves through **Awaiting feedback** to **Verified**. Play the summary again. The completed incident leaves the active queue. **Dispute and reopen** with a reason restores active work and reverses eligibility for that repair. |
-| 2:55–3:25 | Open **Samman → My Contributions**, then **Department Leaderboard**. Click **Water**, **Electricity**, **Roads** and **Sanitation**. Open a row to inspect its evidence. | At reset the fictional reporter has 66.9/100 and 48 points. Completing the prepared repair increases eligible points. The water leaders include a tie. Individual service-area scores can move only in a qualifying comparable cohort. |
-| 3:25–4:00 | Select **Exercise supervisor**. In [Inspections](http://localhost:5176/#inspections), select the quarter approximately 100 days before today (2026-Q3 for the December 2026 recording) and view the recorded findings. Open [Evaluation](http://localhost:5176/#evaluation). Use [Jury exercises](http://localhost:5176/#jury) → **Twelve reports, one pipeline** for the merge scene. | Show the 12 receipts on one repair and the separate library fault, a documented inspection finding, and the evaluation’s counts and misses. Officer judgments and algorithmic suggestions are labelled separately. |
+| Broken water pipeline | TC-0794d2c29a3c5d8788312dfce5e58878 | Twelve independent receipts share one in-progress urban repair. The library fault has a separate incident. |
+| Damaged electricity pole | TC-efe0e81468a75bbba199bf519361194e | Original Awadhi report, possible electrical danger, clarification request and direct access to 112. |
+| Dangerous pothole | TC-05ca75e7647a59838a2ea9e18a199bfb | Bhojpuri report, inspectable photo, overdue repair event and supervisor escalation. |
+| Uncollected residential waste | TC-40c4434f5546537a892a9d2ddf375ddf | A previous clearance at the same site, a fresh repair, citizen confirmation, and a reviewed contribution. |
+| Collision obstructing traffic | TC-66f8a8a63c7d5b9e9d3a5bf9a94162fd | P1, police lead, acknowledged medical consultation, reported pin and open supporting work. |
 
-For a timed take with map coverage, use **Demo environment → Repair receipt** throughout scenes 3–7. This prepared Bhojpuri case includes a reported pin and already belongs to the fictional account. For a newly submitted receipt, add a fictional incident pin during intake to show the same map flow. The active Bhojpuri receipt and three-ticket report are distinct examples. Their shortcuts work in every recording. On a narrow phone, use **Messages → select conversation** to focus the thread. Updates poll while open. Refresh the conversation to fetch it immediately. If credentials, microphone permission, map tiles or a matching voice are unavailable, show the visible fallback. The jury launcher runs without external providers. No responder has been contacted.
+The photo illustrates the fictional road complaint. Uncl3dad released it into the public domain. Map distances are straight-line estimates between the reported pin and exercise offices. [Photo source](https://commons.wikimedia.org/wiki/File:Pothole_Big.jpg)
 
-## Reproduce the evidence
+## Record a four-minute take
 
-With the jury server running and Playwright and Microsoft Edge installed, execute the following in another terminal. This check restores the fictional recording snapshot on entry and exit.
+| Time | Navigation and action |
+|---|---|
+| 0:00–0:25 | In the jury citizen tab open **Report an Issue**. Type or speak the Awadhi report “खंभा टेढ़ होइ गवा, तार लटकत है। चिनगारी है कि नाहीं पता नाहीं।” Select Lucknow Municipal Corporation. Microphone support depends on the device. |
+| 0:25–0:45 | Select **Review the assessment**. Read the follow-up if requested and answer only what the witness knows. Show the safety recommendation, department, and registration receipt. For a stored clarification open **Home → Damaged electricity pole → Citizen receipt**. |
+| 0:45–1:05 | **Home → Broken water pipeline → Citizen receipt**. Show the report and independent receipt count. |
+| 1:05–1:25 | In the staff tab choose the same row → **Staff case**. Open **Linked citizen case** to show the 12 distinct receipts and one incident ID. |
+| 1:25–1:50 | Choose **Record field progress**, enter “Replacement joint received for inspection” and **Save incident action**. Open the citizen receipt again and show the new timeline entry. |
+| 1:50–2:10 | Show the in-app notice. For the phone segment, use a separately consented **ordinary website receipt** linked to the live Sandbox. A real desk update on that receipt must precede the handset recording. Until the tester receives it, label this step “handset receipt pending”. |
+| 2:10–2:30 | In the water staff case expand **Department PDF and delivery history**, then **Download PDF**. Show the case, linked count, SLA, timeline, progress and next action. |
+| 2:30–3:05 | Open the **collision → Staff case** and **Supporting departments and handovers**. Switch to **Demo environment → Medical desk** to inspect the accepted consultation. Use **Exercise supervisor → Incident Map → Load OpenStreetMap** and toggle **Incidents / Heatmap / Departments**. |
+| 3:05–3:35 | On Home open **Jan Samman**, **Citizen rankings** and **Department performance**. Select **Lucknow** and **All**, then Water, Electricity, Roads and Sanitation. Expand a ranked unit to see underlying outcomes, SLA and feedback. |
+| 3:35–4:15 | **Exercise supervisor → Inspections**. Select the quarter about 100 days before recording for the stored recurrence finding and follow-up. Show the road photo and overdue event, then the sanitation receipt’s verified repair, citizen feedback and audited contribution. |
+
+**Demo environment → Reset recording** restores only the fictional snapshot. Baseline times are relative to the first seed. Keep the workspace for persistence. For a later event use a new dedicated local folder if a new reporting period is required. On supported devices the receipt and official messages offer spoken playback. The visible transcript is available during microphone, audio or network outages.
+
+## Release and initialize
+
+The local workspace is already available at port 5188 for this presentation. To start it again after stopping the server, run the following from the repo root in PowerShell. The first seed may take a few minutes. On subsequent launches the same directory preserves officer changes.
 
 ```powershell
-$env:TRIVENI_TEST_BROWSER='msedge'
-.\.venv\Scripts\python.exe tests/e2e_jury_release.py
+npm.cmd run build
+.\.venv\Scripts\python.exe -m scripts.jury_showcase --workspace "$env:TEMP\triveni-jury-final-v2.1" --seed-only
+.\.venv\Scripts\python.exe -m scripts.jury_showcase --workspace "$env:TEMP\triveni-jury-final-v2.1" --port 5188
 ```
 
-The check saves card screenshots under `docs/screenshots`. See the [release evidence and external dependencies](docs/JURY_RELEASE_REVIEW.md).
+For Railway, generate a presenter password with the command below. It writes it to your clipboard. Save it in your password manager. In **production → triveni → Variables**, add the single new service variable `TRIVENI_JURY_ACCESS_TOKEN` with that value. The browser login at `/jury-workspace/` uses username `jury` and this password. Normal staff still use their assigned credential at `/#desk`.
 
-## Geographic intelligence and case handoff
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(36))" | Set-Clipboard
+git add -u
+git add -- data/jury-road-sample.jpg server/jury_host.py src/lib/workspace.ts tests/check_hosted_jury.py
+git diff --cached --stat
+git commit -m "Connect the five jury cases to the hosted citizen and staff workflows"
+git push -u origin HEAD:release/triveni-integrated-20261208
+```
 
-1. Open the [citizen incident map](http://localhost:5176/#locations). The prepared water complaint shows its reported location and the straight-line distance to the fictional Harpalpur water office. Select another incident in the list, adjust the heatmap or search the office directory. The **My complaints** filter limits the map to saved receipts.
-2. For district operations, choose **Demo environment → Exercise supervisor → Incident Map**. Select Lucknow, load the street map, and switch between Incidents, Heatmap and Departments.
-3. Select **Demo environment → Water desk**. Open **Department PDF and delivery history**, then **Download PDF**. The file contains that complaint and its department assignment. Use the bell to read or acknowledge the desk notification.
-4. Open the department leaderboard and select **All** to see category champions and their assessed workload. Choose a single category to inspect comparable teams.
+Merge this branch into `main` using the project pull request. In Railway deploy that merged revision and apply the pending variable. The application initializes its jury database automatically on startup beside `TRIVENI_DATA_DB`, in `<database filename>.jury-workspace-v2/`. Its separate worker has no provider credentials. Existing volume settings and the operational database path are used as configured. A retry during first seed can briefly show a starting message. [Open the GitHub comparison](https://github.com/vanshikacs/triveni/compare/main...release/triveni-integrated-20261208)
 
-For a fresh intake, use **Home → Report an Issue**. Select the communication language, enter the report, review the assessment, and answer or skip the clarification. Confirm registration to obtain the receipt.
+```powershell
+Invoke-RestMethod 'https://triveni-production.up.railway.app/api/health' | Select-Object ok,jury_available
+Invoke-RestMethod 'https://triveni-production.up.railway.app/api/janvaani/twilio/status' | Select-Object mode
+```
+
+Expect `ok=True`, `jury_available=True` and `mode=sandbox`. Open the hosted jury link, enter the presenter credential, then open a citizen receipt and its staff case.
+
+## Delivery evidence
+
+For the optional live phone recording, have the tester join the deployed Twilio Sandbox, create a website complaint in the ordinary portal, use the link action on that private receipt and enable updates. A signed inbound message establishes the sender binding. Use the original receipt to view consent and delivery history. Record the actual handset when it arrives. The Sandbox requires a joined sender inside the open 24-hour window. Website notices remain accessible when outbound delivery is unavailable. The fictional workspace has no external delivery credentials.
+
+For the authorized email check, configure Railway service variables `TRIVENI_SMTP_HOST`, `TRIVENI_SMTP_PORT` (usually 587 with STARTTLS), `TRIVENI_SMTP_FROM`, `TRIVENI_SMTP_USER` and `TRIVENI_SMTP_PASSWORD` if login is required, and `TRIVENI_SMTP_SANDBOX_TO` for the team-controlled inbox. Set `TRIVENI_GOV_EMAIL_AUTHORIZED=0` for this check. The HTTPS public origin is `https://triveni-production.up.railway.app`. The test inbox receives a privacy-minimized PDF. The authenticated primary desk can download the full report. SMTP acceptance, provider confirmation and a human observing an inbox are separate delivery states.
+
+## Automated checks
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
+$env:TRIVENI_TEST_BROWSER='msedge'
+.\.venv\Scripts\python.exe tests/check_showcase_channels.py --port 5188 --browser
+.\.venv\Scripts\python.exe tests/check_hosted_jury.py --browser
+```
+
+The first browser check expects the initial five case states. The hosted check uses fresh temporary files and restarts its own service. Both run without contacting a real phone or inbox.

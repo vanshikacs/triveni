@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 import {useCaseDirectory} from '../lib/caseDirectory';
 import {human} from '../lib/workflow';
 import Preferences from './Preferences';
@@ -14,7 +15,7 @@ export function CitizenHome(){
   useEffect(()=>{let active=true;
     async function load(){
       try{const counts=await Promise.all(receipts().map(async t=>(await request<{unread:Record<string,number>}>(pathFor(t)+'/communications',headersFor(t))).unread.official));if(active)setUnread(counts.reduce((a,b)=>a+b,0));}catch{if(active)setUnread(null);}
-      const token=sessionStorage.getItem('triveni-citizen-session');
+      const token=workspaceSession.getItem('triveni-citizen-session');
       if(token)try{const result=await request<{points:number}>('/citizen/contributions',{Authorization:'Bearer '+token});if(active)setPoints(result.points);}catch{if(active)setPoints(null);}
     }void load();window.addEventListener('focus',load);return()=>{active=false;window.removeEventListener('focus',load);};},[]);
   const owned=rows.filter(r=>receipts().some(t=>pathFor(t)==='/cases/'+r.id)), latest=[...owned].sort((a,b)=>(b.received||0)-(a.received||0))[0];

@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 import { useEffect, useState } from 'react';
 import { headersFor, pathFor, receipts, request } from '../lib/live';
 import { useTask, type Detail } from '../lib/workflow';
@@ -7,7 +8,7 @@ import Performance from './Performance';
 
 function Contributions() {
   const items = receipts(),
-    token = sessionStorage.getItem('triveni-citizen-session'),
+    token = workspaceSession.getItem('triveni-citizen-session'),
     task = useTask();
   const [honours, setHonours] = useState<Record<string, number> | null>(null);
   const [contributions, setContributions] = useState<{ id: string; points: number }[] | null>(null);
@@ -94,7 +95,7 @@ export default function JanSamman({ section }: { section?: string }) {
         ))}
       </nav>
       {['localhost', '127.0.0.1'].includes(location.hostname) && ['8000', '5173'].includes(location.port) && (
-        <a className="showcase-link" href="http://localhost:5176/#samman">
+        <a className="showcase-link" href="http://localhost:5188/#samman">
           Explore populated fictional rankings ↗
         </a>
       )}
@@ -106,7 +107,7 @@ function CitizenRankings() {
   const [month, setMonth] = useState(''),
     [quarter, setQuarter] = useState(''),
     [query, setQuery] = useState('');
-  const token = sessionStorage.getItem('triveni-citizen-session');
+  const token = workspaceSession.getItem('triveni-citizen-session');
 
   const [district, setDistrict] = useState(''),
     [data, setData] = useState<{

@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 ﻿import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -203,7 +204,7 @@ export default function VeraWorkspace({
       ...(all[r.incident_id] || []),
       { at: Date.now() / 1000, actor: 'exercise coordinator', kind, note },
     ];
-    sessionStorage.setItem('triveni-vera-exercise', JSON.stringify(all));
+    workspaceSession.setItem('triveni-vera-exercise', JSON.stringify(all));
     setChanges(all);
   }
   const props =

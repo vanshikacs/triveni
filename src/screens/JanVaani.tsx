@@ -1,3 +1,4 @@
+import { workspaceSession } from '../lib/workspace';
 import { useEffect, useRef, useState } from 'react';
 import { Headphones, Mic, Phone, Send, Square, Volume2 } from 'lucide-react';
 import { api, request, remember, type Ticket } from '../lib/live';
@@ -145,10 +146,10 @@ export default function JanVaani({caseId,receipt,jury=false}:{caseId?:string;rec
   }, [channel]);
   async function send(text: string) {
     const k = 'triveni-channel-exercise-key';
-    let key = sessionStorage.getItem(k);
+    let key = workspaceSession.getItem(k);
     if (!key) {
       key = crypto.randomUUID();
-      sessionStorage.setItem(k, key);
+      workspaceSession.setItem(k, key);
     }
     attempt.current ||= crypto.randomUUID();
     const res = await request<Reply>(

@@ -1,9 +1,10 @@
+import { hostedJury } from './workspace';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
 import { analyzeComplaint } from './pipeline';
 import { DEPARTMENTS, buildSeed, deskFor } from './seed';
 import type { Activity, Analysis, Channel, Complaint, DemoState, Incident, IncidentStatus, Lang } from './types';
 
-const KEY = 'triveni-demo-state-v1';
+const KEY = hostedJury ? 'triveni-hosted-jury:state-v1' : 'triveni-demo-state-v1';
 
 function load(): DemoState {
   try {

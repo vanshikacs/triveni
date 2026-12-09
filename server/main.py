@@ -23,6 +23,7 @@ from .accounts import router as accounts_router
 from .jury import router as jury_router
 from .insights import router as insights_router
 from .voice_agent import router as voice_router
+from . import jury_host
 from .tactical import router as tactical_router
 from .command_center import router as command_center_router
 from .oversight import router as oversight_router
@@ -34,7 +35,8 @@ from .notifications import router as notification_router, worker as notification
 async def lifespan(app):
     initialize()
     worker=asyncio.create_task(notification_worker())
-    try:yield
+    try:
+        async with jury_host.lifespan(app):yield
     finally:
         worker.cancel()
         with suppress(asyncio.CancelledError):await worker
@@ -74,6 +76,7 @@ from .twilio_wa import router as wa_router
 app.include_router(briefs_router)
 app.include_router(notices_router)
 app.include_router(wa_router)
+jury_host.mount(app)
 
 
 @app.middleware("http")
@@ -100,7 +103,7 @@ def health():
     with connection() as db:
         db.execute("SELECT id FROM triage_cases LIMIT 1").fetchone()
     _, key, model = settings()
-    return {"ok":True, "fictional_workspace":bool(getattr(app.state,"jury_workspace",False)), "llm_configured":bool(key), "model":model if key else None}
+    return {"ok":True, "fictional_workspace":bool(getattr(app.state,"jury_workspace",False)), "jury_available":jury_host.enabled(), "llm_configured":bool(key), "model":model if key else None}
 
 
 @app.exception_handler(sqlite3.Error)

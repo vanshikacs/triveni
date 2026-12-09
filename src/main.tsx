@@ -1,3 +1,4 @@
+import { hostedJury } from './lib/workspace';
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
@@ -13,7 +14,7 @@ class Recovery extends Component<{ children:ReactNode },{ failed:boolean }> {
     <button className="underline" onClick={()=>window.location.reload()}>Reload TRIVENI</button></section>:this.props.children;}
 }
 
-if(import.meta.env.PROD && 'serviceWorker' in navigator){
+if(!hostedJury && import.meta.env.PROD && 'serviceWorker' in navigator){
   window.addEventListener('load',()=>{void navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});});
 }
 

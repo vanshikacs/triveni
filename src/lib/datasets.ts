@@ -1,3 +1,4 @@
+import { hostedJury } from './workspace';
 import lgd from '../../data/lgd_up.json';
 import directory from '../../data/department_directory.json';
 
@@ -29,7 +30,7 @@ export interface Catalog {
 }
 
 export async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
-  const api = import.meta.env.VITE_TRIVENI_API?.replace(/\/$/, '');
+  const api = hostedJury ? '/jury-workspace/api' : import.meta.env.VITE_TRIVENI_API?.replace(/\/$/, '');
   if (api) {
     const response = await fetch(`${api}/datasets/demo`, { signal });
     if (!response.ok) throw new Error('The demo database is unavailable.');
