@@ -6,6 +6,7 @@ import { PortalShell, restrictedRoutes, stateOnly } from './components/PortalShe
 import { InterfaceContext, words, type Locale, type Staff } from './lib/interface';
 import { pathFor, remember, request, type Ticket } from './lib/live';
 import { CitizenHome, Profile } from './screens/Citizen';
+import JuryCases, { type FeaturedCase } from './components/JuryCases';
 import { isSection } from './lib/vera';
 const Geography=lazy(()=>import('./screens/Geography'));
 const Performance=lazy(()=>import('./screens/Performance'));
@@ -29,10 +30,10 @@ function readRoute(){
   const split=raw.indexOf('-');return split<0?[raw]:[raw.slice(0,split),raw.slice(split+1)];
 }
 type WorkspaceKind = 'checking' | 'demo' | 'staff' | 'unavailable';
-function demoSession(role:'water'|'supervisor'){
-  return request<Staff>('/showcase/enter/'+role,{},{});
+function demoSession(role:string){
+  return request<Staff>('/showcase/enter/'+encodeURIComponent(role),{},{});
 }
-function SignIn({route,enter,locale,workspace}:{route:string;enter:(s:Staff)=>void;locale:Locale;workspace:WorkspaceKind}){
+function SignIn({route,enter,locale,workspace,scene}:{route:string;enter:(s:Staff)=>void;locale:Locale;workspace:WorkspaceKind;scene?:FeaturedCase}){
   const [token,setToken]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const t=(en:string,hi:string)=>words(locale,en,hi);
   const label=route==='state'?'State reviewer access token':route==='command'||route==='review'?'Staff access token':'Department or staff access token';
@@ -42,7 +43,7 @@ function SignIn({route,enter,locale,workspace}:{route:string;enter:(s:Staff)=>vo
     if(busy || (workspace!=='staff' && !demo))return;
     setError('');setBusy(true);
     try{
-      const data=demo ? await demoSession('supervisor') : await request<Staff>('/staff/login',{Authorization:'Bearer '+token.trim()},{});
+      const data=demo ? await demoSession(scene?'case-'+scene.slug:'supervisor') : await request<Staff>('/staff/login',{Authorization:'Bearer '+token.trim()},{});
       if(stateOnly.has(route)&&data.role!=='reviewer')throw new Error('State reviewer access is required for analytics.');
       enter(data);
     }catch(err){setError(err instanceof Error?err.message:'Sign-in unavailable.');}finally{setBusy(false);}
@@ -53,7 +54,7 @@ function SignIn({route,enter,locale,workspace}:{route:string;enter:(s:Staff)=>vo
     {workspace==='checking' ? <p role="status">{t('Connecting to the workspace…','कार्यक्षेत्र से जुड़ रहे हैं…')}</p>
       : workspace==='unavailable' ? <><p role="alert">{t('The workspace could not be reached.','कार्यक्षेत्र से संपर्क नहीं हो सका।')}</p><button className="primary-link" onClick={()=>location.reload()}>{t('Retry connection','फिर कोशिश करें')}</button></>
       : <form onSubmit={submit}>
-        <p>{demo?t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।'):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
+        <p>{demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
         {!demo&&<label>{t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>}
         <button className="primary-link" disabled={busy}>{busy?t('Verifying…','जाँच जारी…'):demo?t('Open demo staff dashboard','डेमो कर्मचारी डैशबोर्ड खोलें'):route==='command'?t('Open queue','कतार खोलें'):t('Open workspace','कार्यक्षेत्र खोलें')}</button>
         {error&&<p role="alert">{error}</p>}
@@ -68,16 +69,17 @@ export default function App(){
   useEffect(()=>{document.documentElement.lang=locale;},[locale]);
   useEffect(()=>{document.documentElement.dataset.large=String(localStorage.getItem('triveni-large_text')==='true');document.documentElement.dataset.motion=String(localStorage.getItem('triveni-reduce_motion')==='true');document.documentElement.dataset.theme=localStorage.getItem('triveni-theme')||'light';},[]);
   useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
-  type Scenes={active:Ticket;multi:Ticket;historical_quarter:string;featured?:(Ticket&{slug:string;title:string})[]};
+  type Scenes={active:Ticket;multi:Ticket;historical_quarter:string;featured?:FeaturedCase[]};
   const [showcase,setShowcase]=useState<Scenes|null>(null),[exerciseError,setExerciseError]=useState('');
   const [workspace,setWorkspace]=useState<WorkspaceKind>('checking');
+  const [enteringDesk,setEnteringDesk]=useState(false);
   useEffect(()=>{let active=true;
     request<{fictional_workspace?:boolean}>('/health',{}).then(h=>{
       if(!active)return;
       setWorkspace(h.fictional_workspace?'demo':'staff');
       if(h.fictional_workspace)void request<Scenes&{token:string}>('/showcase/enter/citizen',{},{}).then(s=>{
         if(active){sessionStorage.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);s.featured?.forEach(remember);setShowcase(s);}
-      }).catch(()=>{});
+      }).catch(()=>{if(active)setExerciseError('Jury cases could not be loaded. Reload to retry.');});
     }).catch(()=>{if(active)setWorkspace('unavailable');});return()=>{active=false;};
   },[]);
   async function demoRole(role:'water'|'supervisor'){
@@ -87,8 +89,23 @@ export default function App(){
   const legacy=seg==='walkthroughReport'||seg==='walkthroughCommand'||seg==='intelligence'||seg==='walkthrough'||(seg==='command'&&param?.startsWith('INC-'));
   const restricted=!legacy&&(restrictedRoutes.has(seg)||seg==='review');
   const logout=()=>{if(staff)void request('/staff/logout',{Authorization:'Bearer '+staff.token},{}).catch(()=>{});setStaff(null);};
+  const featured=showcase?.featured || [];
+  const selectedScene=featured.find(scene=>pathFor(scene)==='/cases/'+param);
+  async function openDesk(scene:FeaturedCase){
+    setEnteringDesk(true);setExerciseError('');
+    try{
+      const session=await demoSession('case-'+scene.slug);
+      logout();setStaff(session);
+      location.hash='#desk/'+pathFor(scene).slice(7);
+    }catch(err){setExerciseError(err instanceof Error?err.message:'Exercise sign-in unavailable.');}
+    finally{setEnteringDesk(false);}
+  }
+  function openReceipt(scene:FeaturedCase){
+    logout();location.hash='#history/'+pathFor(scene).slice(7);
+  }
   let screen;
-  if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale} workspace={workspace}/>;
+  if(workspace==='demo'&&!showcase&&!exerciseError)screen=<p role="status" className="citizen-page">Opening jury workspace…</p>;
+  else if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale} workspace={workspace} scene={seg==='desk'?selectedScene:undefined}/>;
   else if(stateOnly.has(seg)&&staff?.role!=='reviewer')screen=<section className="citizen-page"><h1>State reviewer access required</h1><a href="#desk">Open department workspace</a></section>;
   else if(seg==='vera'||seg==='exercise')screen=<VeraWorkspace view={param||'overview'} chosen={incident} demo/>;
   else if(['messages','updates','rooms','relay'].includes(seg))screen=<CitizenMessages chosen={param} jury={workspace==='demo'} room={seg==='rooms'||seg==='relay'||incident==='room'}/>;
@@ -116,12 +133,17 @@ export default function App(){
   else screen=<CitizenHome/>;
   const demoReset=legacy?<button onClick={()=>ask({title:'Reset the demo?',body:<p>Restore the fictional walkthrough in this browser.</p>,confirm:'Reset demo',tone:'danger',onConfirm:()=>{reset();navigate('/');toast({tone:'success',text:'Demo reset. Simulated data restored.'});}})}>Reset demo</button>:null;
   return <InterfaceContext.Provider value={{locale,setLocale,staff}}><PortalShell key={(staff?.identity||'public')+(workspace==='demo'?'-exercise':'')} segment={seg} onLogout={logout} reset={demoReset} exercise={showcase&&<aside className="recording-banner"><details><summary>Demo environment</summary><div>
-    {showcase.featured?.map(scene=><a key={scene.slug} href={(staff?'#desk/':'#history/')+pathFor(scene).slice(7)}>{scene.title}</a>)}
+    {!featured.length&&location.port==='5174'&&<a href="http://localhost:5176/#home">Open five jury cases and rankings</a>}
+    {featured.map(scene=><button disabled={enteringDesk} key={scene.slug} onClick={()=>staff?void openDesk(scene):openReceipt(scene)}>{scene.title}</button>)}
     <a href={'#history/'+pathFor(showcase.active).slice(7)}>Repair receipt</a><a href={'#history/'+pathFor(showcase.multi).slice(7)}>Split tickets</a>
     <button onClick={()=>void demoRole('water')}>Water desk</button><button onClick={()=>void demoRole('supervisor')}>Exercise supervisor</button>
     <button onClick={()=>{logout();location.hash='#samman';}}>Citizen view</button>
     <button onClick={()=>ask({title:'Reset the fictional recording?',body:<p>Restore this local jury workspace to the seeded starting point.</p>,confirm:'Restore exercise',tone:'danger',onConfirm:async()=>{try{await request('/showcase/reset',{},{});sessionStorage.clear();location.hash='#samman';location.reload();}catch{setExerciseError('Reset failed. Please retry.');}}})}>Reset recording</button>
-    </div></details>{exerciseError&&<p role="alert">{exerciseError}</p>}</aside>}>
+    </div></details></aside>}>
 
+    {exerciseError&&<p role="alert">{exerciseError}</p>}
+    {featured.length>0&&(seg==='home'||(seg==='overview'&&staff)||((seg==='desk'&&staff||seg==='history')&&selectedScene))&&
+      <JuryCases scenes={featured} selected={seg==='desk'||seg==='history'?param:undefined}
+        busy={enteringDesk} openDesk={scene=>void openDesk(scene)} openReceipt={openReceipt}/>}
     <Suspense fallback={<p className="citizen-page" role="status">Loading workspace…</p>}>{screen}</Suspense></PortalShell>{node}</InterfaceContext.Provider>;
 }
