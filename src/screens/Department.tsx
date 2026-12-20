@@ -84,6 +84,10 @@ export default function Department({token,mode,initialCase}:{token:string;mode:s
   }
   useEffect(()=>{void task.run(()=>load());},[token,initialCase]); // eslint-disable-line react-hooks/exhaustive-deps
   useTimelineUpdates(detail?.case.id,{Authorization:'Bearer '+token},setDetail);
+  useEffect(()=>{let active=true;const update=()=>{void request<Incident[]>('/officer/incidents',{Authorization:'Bearer '+token})
+    .then(list=>{if(active)setRows(list);}).catch(()=>{});};
+    window.addEventListener('triveni-record-updated',update);
+    return()=>{active=false;window.removeEventListener('triveni-record-updated',update);};},[token]);
   const filtered=rows.filter(r=>(!categoryFilter||r.category===categoryFilter)&&(!severity||r.priority===severity)&&(!area||r.location_id===area)&&(!region||r.district===region)&&(!department||r.department===department)&&
     (!queue||r.status===queue||queue==='messages'&&r.department_messages>0||queue==='pending_verification'&&r.pending_verification||queue==='priority'&&r.priority==='P1'||queue==='overdue'&&r.overdue&&!r.first_review||queue==='unassigned'&&!r.assignee)&&
     [r.incident_id,r.summary,r.area,r.department,...r.cases].join(' ').toLowerCase().includes(q.toLowerCase()));

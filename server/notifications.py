@@ -19,13 +19,14 @@ EVENTS={"department_recommended","department_transferred","officer_assigned","em
         "message","community_observation","assistance_requested","complaint_reopened","citizen_update","resolution_submitted","inspection_assigned","child_ticket_created"}
 
 def enqueue(db,cid,action,key,fields):
+    local_event=action in {"received","community_contribution_created","community_contribution_updated"}
     from .twilio_wa import queue_update
     queue_update(db,cid,action,key,fields)
     milestones={"department_recommended","department_transferred","officer_assigned","assignment_accepted","emergency_escalated",
                 "issue_escalated","status_updated","resolution_submitted","complaint_reopened","assistance_requested",
                 "child_ticket_created","support_work_closed","support_work_required","citizen_feedback_received"}
     rerouted=action=="officer_decision" and (fields.get("previous") or {}).get("department")!=(fields.get("decision") or {}).get("department")
-    if not rerouted and action not in EVENTS|milestones|{"evidence_added","verification_review"}:return
+    if not local_event and not rerouted and action not in EVENTS|milestones|{"evidence_added","verification_review"}:return
     row=row_for(db,cid)
     target=json.loads(row["current"] or "{}").get("suggested_department")
     if isinstance(fields.get("decision"),dict):target=fields["decision"].get("department") or target
@@ -129,9 +130,12 @@ async def delivery_confirmation(body:DeliveryReceipt,request:Request,x_delivery_
 def reminders():
     from .governance import inbox
     with connection(True) as db:
-        db.execute("DELETE FROM intake_previews WHERE expires<=?",(time.time(),))
-        rows=inbox(db,"reviewer")
         now=time.time()
+        db.execute("DELETE FROM intake_previews WHERE expires<=?",(now,))
+        db.execute("DELETE FROM citizen_sessions WHERE expires<=?",(now,))
+        db.execute("DELETE FROM staff_sessions WHERE expires<=?",(now,))
+        db.execute("DELETE FROM wa_pairing WHERE expires<=?",(now,))
+        rows=inbox(db,"reviewer")
         hours=max(1,int(os.getenv("TRIVENI_REMINDER_HOURS") or "24"))
         days=int(os.getenv("TRIVENI_DEPARTMENT_SUMMARY_DAYS") or "0")
         if 1<=days<=366:

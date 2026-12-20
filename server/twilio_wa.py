@@ -212,10 +212,8 @@ async def media(client,url):
                 data.extend(chunk)
                 if len(data)>2*1024*1024:raise ValueError("Media too large")
             if mime.startswith("audio/"):
-                valid={"audio/wav":data[:4]==b"RIFF" and data[8:12]==b"WAVE","audio/mp4":data[4:8]==b"ftyp",
-                       "audio/ogg":data[:4]==b"OggS","audio/webm":data[:4]==bytes.fromhex("1a45dfa3"),
-                       "audio/mpeg":data[:3]==b"ID3" or len(data)>=2 and data[0]==255 and data[1]&224==224}
-                if not valid[mime]:raise ValueError("Invalid recording")
+                from .intake_source import valid_audio
+                if not valid_audio(data,mime):raise ValueError("Invalid recording")
             return bytes(data),mime
     raise ValueError("Unavailable media")
 

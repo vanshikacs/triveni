@@ -12,3 +12,4 @@ fpdf2==2.9.0
 uharfbuzz==0.57.0
 cryptography>=46
 twilio==9.14.0
+pywebpush==2.5.0

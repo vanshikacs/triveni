@@ -38,6 +38,7 @@ export default function RecognitionRank({
   compact?: boolean;
 }) {
   const [attempt, bump] = useState(0);
+  useRecordRefresh(bump);
   const [data, setData] = useState<Profile | null>(null),
     [error, setError] = useState('');
   useEffect(() => {
@@ -191,3 +192,4 @@ export default function RecognitionRank({
     </article>
   );
 }
+import {useRecordRefresh} from '../lib/live';

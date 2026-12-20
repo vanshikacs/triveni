@@ -1,0 +1,89 @@
+{
+  "checked_utc": "2026-12-20T10:29:37.598269+00:00",
+  "provider": "openai",
+  "requested_model": "gpt-4o-mini",
+  "neutral_caption": true,
+  "jurisdiction": "Lucknow routing exercise only; photographs are external samples.",
+  "samples": [
+    {
+      "expected": "road",
+      "source": "https://commons.wikimedia.org/wiki/File:Potholes_in_Bengaluru_road.jpg",
+      "input_sha256": "75cc789c6844b27db36d64c174b5196f605ec4222da1a3ed9d560f004cb36246",
+      "state": "provider_failed",
+      "model": "gpt-4o-mini",
+      "observations": [],
+      "fallback": "provider_http_429",
+      "category": "other",
+      "urgency": "P3",
+      "department": null,
+      "summary": "Please review the attached photograph.",
+      "uncertainty": [
+        "ambiguous_category",
+        "jurisdiction_or_category_unresolved"
+      ],
+      "missing_information": [],
+      "next_action": "Confirm location and routing",
+      "category_matches": false
+    },
+    {
+      "expected": "sanitation",
+      "source": "https://commons.wikimedia.org/wiki/File:Garbage_Disposal_Hyderabad_2005.jpg",
+      "input_sha256": "974bed9d790125e0577e538d06355c57593128e7110bb96218bf910abc90ee8f",
+      "state": "provider_failed",
+      "model": "gpt-4o-mini",
+      "observations": [],
+      "fallback": "provider_http_429",
+      "category": "other",
+      "urgency": "P3",
+      "department": null,
+      "summary": "Please review the attached photograph.",
+      "uncertainty": [
+        "ambiguous_category",
+        "jurisdiction_or_category_unresolved"
+      ],
+      "missing_information": [],
+      "next_action": "Confirm location and routing",
+      "category_matches": false
+    },
+    {
+      "expected": "water",
+      "source": "https://commons.wikimedia.org/wiki/File:Leak_in_rusted_pipe_bottom_view.jpg",
+      "input_sha256": "747de8ab7bf1df41e57fe8f601c8e2a682129b97f8fdc2b5702112c7ce89f5c6",
+      "state": "provider_failed",
+      "model": "gpt-4o-mini",
+      "observations": [],
+      "fallback": "provider_http_429",
+      "category": "other",
+      "urgency": "P3",
+      "department": null,
+      "summary": "Please review the attached photograph.",
+      "uncertainty": [
+        "ambiguous_category",
+        "jurisdiction_or_category_unresolved"
+      ],
+      "missing_information": [],
+      "next_action": "Confirm location and routing",
+      "category_matches": false
+    },
+    {
+      "expected": "other",
+      "source": "https://commons.wikimedia.org/wiki/File:Green_apple_01.jpg",
+      "input_sha256": "0f2a32dd938789bba2a690440b0d2fed6329ed80fcd95d0af2829009b329b270",
+      "state": "provider_failed",
+      "model": null,
+      "observations": [],
+      "fallback": "provider_circuit_open",
+      "category": "other",
+      "urgency": "P3",
+      "department": null,
+      "summary": "Please review the attached photograph.",
+      "uncertainty": [
+        "ambiguous_category",
+        "jurisdiction_or_category_unresolved"
+      ],
+      "missing_information": [],
+      "next_action": "Confirm location and routing",
+      "category_matches": false
+    }
+  ]
+}

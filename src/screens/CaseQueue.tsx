@@ -25,6 +25,7 @@ export default function CaseQueue({credential,initialCase}:{credential:string;in
   const [incident,setIncident] = useState('');
   const [reason,setReason] = useState('');
   const [checked,setChecked] = useState(false);
+  const [reviewRevision,setReviewRevision]=useState(-1);
   const current = rows.find(r => r.id === active);
   const visible = rows.filter(r => !inbox || r.current?.suggested_department===inbox);
   const headers = {Authorization:'Bearer '+credential};
@@ -35,6 +36,7 @@ export default function CaseQueue({credential,initialCase}:{credential:string;in
     try { await fn(); } catch(e) { setError(e instanceof Error ? e.message : 'Request failed.'); } finally { setBusy(false); }
   }
   async function select(row: LiveCase) {
+    setReviewRevision(row.revision);
     setActive(row.id); setCategory(row.current?.category || 'other');
     setUrgency(row.current?.urgency || (row.safety.length ? 'P1':'P3'));
     setPlace(row.location_id || ''); setDesk(row.current?.suggested_department || '');
@@ -48,6 +50,24 @@ export default function CaseQueue({credential,initialCase}:{credential:string;in
     const row = filtered.find(r=>r.id===selected) || filtered[0]; if(row) await select(row); else setActive('');
   }
   useEffect(()=>{void action(()=>load(initialCase));},[credential,initialCase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    if(busy)return;
+    const controller=new AbortController();
+    let pending=false;
+    const update=async()=>{
+      if(pending||document.visibilityState!=='visible')return;
+      pending=true;
+      try{
+        const data=await request<LiveCase[]>('/officer/cases',{Authorization:'Bearer '+credential},undefined,controller.signal);
+        if(!controller.signal.aborted)setRows(data);
+      }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Queue refresh failed.');}
+      finally{pending=false;}
+    };
+    const timer=window.setInterval(update,20000);
+    window.addEventListener('focus',update);
+    window.addEventListener('triveni-record-updated',update);
+    return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',update);window.removeEventListener('triveni-record-updated',update);};
+  },[credential,busy]);
   return <section className="citizen-page ops space-y-4">
     <div className="page-title"><div><div className="eyeline">CASE REVIEW</div><h1>Citizen complaints</h1></div>
     <Button disabled={busy} onClick={()=>void action(()=>load())}>Refresh queue</Button></div>
@@ -58,6 +78,7 @@ export default function CaseQueue({credential,initialCase}:{credential:string;in
       if(row) void action(()=>select(row)); else setActive('');
     }}><option value="">All cases for review</option>{directory.departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
     {loaded && !visible.length && <p>The queue is empty.</p>}
+    {loaded&&!current&&visible.length>0&&<Button onClick={()=>void action(()=>select(visible[0]))}>Open next complaint</Button>}
     {current && <fieldset disabled={busy} className="panel p-5 space-y-4">
       <label className="block">Case<select className="field" value={active} onChange={e=>{const r=rows.find(x=>x.id===e.target.value);if(r) void action(()=>select(r));}}>
         {visible.map(r=><option key={r.id} value={r.id}>{r.current?.urgency || (r.safety.length?'P1':'Pending')} · {r.id} · {r.stage}</option>)}
@@ -72,7 +93,7 @@ export default function CaseQueue({credential,initialCase}:{credential:string;in
         await request('/cases/'+active+'/process',headers,{}); await load();
       })}>Retry analysis</Button>}
       <form className="space-y-3" onSubmit={e=>{e.preventDefault();void action(async()=>{
-        await request('/officer/cases/'+active+'/decision',headers,{revision:current.revision,category,urgency,department:desk || null,
+        await request('/officer/cases/'+active+'/decision',headers,{revision:reviewRevision,category,urgency,department:desk || null,
           location_id:place || null,incident_id:incident.startsWith('TI-')?incident:null,link_action:incident==='reject'?'reject':incident==='separate'?'separate':'review',reason,danger_reassessed:checked}); await load();
       });}}>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -91,7 +112,8 @@ export default function CaseQueue({credential,initialCase}:{credential:string;in
         </select></label>
         <label className="block">Reason for decision<input className="field" minLength={5} maxLength={240} required value={reason} onChange={e=>setReason(e.target.value)}/></label>
         {(current.safety.length>0 || current.current?.urgency==='P1') && urgency!=='P1' && <label className="block"><input type="checkbox" required checked={checked} onChange={e=>setChecked(e.target.checked)}/> I reassessed the reported immediate danger.</label>}
-        <Button type="submit" variant="primary">Save reviewed decision</Button>
+        {current.revision!==reviewRevision&&<p role="alert">This case changed during review. Refresh the queue to review its latest revision.</p>}
+        <Button type="submit" variant="primary" disabled={current.revision!==reviewRevision}>Save reviewed decision</Button>
       </form>
       <div className="decision-steps"><span>Original assessment</span><span>{current.stage==='reviewed'?'Officer verified':'Officer review pending'}</span><span>{history.some(e=>e.action==='example_approved')?'Example approved':'Example approval pending'}</span></div>
       <details><summary>Decision audit history ({history.length})</summary><ol className="space-y-2 mt-2">{history.map(e=><li key={e.seq}>

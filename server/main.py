@@ -1,7 +1,9 @@
 """TRIVENI intake and structured extraction service. Run uvicorn server.main:app."""
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 import asyncio
+import hashlib
 import os
+import re
 import secrets
 import sqlite3
 from uuid import uuid4
@@ -30,16 +32,31 @@ from .oversight import router as oversight_router
 from .janvaani import router as channel_router
 from .notifications import router as notification_router, worker as notification_worker
 
+async def recovery_worker():
+    from .cases import recover_pending
+    import logging
+    while True:
+        try:
+            await recover_pending()
+        except Exception:
+            logging.getLogger(__name__).warning("Pending analysis scan failed. Retrying in 30 seconds.")
+        await asyncio.sleep(30)
+
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
     worker=asyncio.create_task(notification_worker())
+    recovery=asyncio.create_task(recovery_worker())
+    from .web_push import worker as push_worker
+    push=asyncio.create_task(push_worker())
     try:
         async with jury_host.lifespan(app):yield
     finally:
         worker.cancel()
-        with suppress(asyncio.CancelledError):await worker
+        recovery.cancel()
+        push.cancel()
+        await asyncio.gather(worker,recovery,push,return_exceptions=True)
 
 
 app = FastAPI(title="TRIVENI intake and safety", version="2.0", lifespan=lifespan)
@@ -64,6 +81,12 @@ app.include_router(work_router)
 app.include_router(state_router)
 app.include_router(coordination_router)
 app.include_router(accounts_router)
+from .system_overview import router as database_router
+app.include_router(database_router)
+from .community import router as community_router
+from .web_push import router as push_router
+app.include_router(community_router)
+app.include_router(push_router)
 app.include_router(jury_router)
 app.include_router(insights_router)
 app.include_router(voice_router)
@@ -104,6 +127,24 @@ def health():
         db.execute("SELECT id FROM triage_cases LIMIT 1").fetchone()
     _, key, model = settings()
     return {"ok":True, "fictional_workspace":bool(getattr(app.state,"jury_workspace",False)), "jury_available":jury_host.enabled(), "llm_configured":bool(key), "model":model if key else None}
+
+
+@app.get("/api/ready", tags=["Operations"])
+def readiness():
+    """Verify writable storage and the required migration before the service receives traffic."""
+    with connection(True) as db:
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=21").fetchone():
+            raise HTTPException(503,"Database migration pending.")
+        db.execute("UPDATE schema_versions SET applied=applied WHERE version=-1")
+    return {"ready":True}
+
+
+@app.get("/api/release", tags=["Operations"])
+def release():
+    revision = os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("TRIVENI_RELEASE_COMMIT", "")
+    entry = ROOT / "dist" / "index.html"
+    return {"version":"up-rise-1.1","commit":revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None,
+            "frontend_sha256":hashlib.sha256(entry.read_bytes()).hexdigest() if entry.is_file() else None}
 
 
 @app.exception_handler(sqlite3.Error)

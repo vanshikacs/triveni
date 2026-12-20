@@ -20,6 +20,11 @@ class Credentials(Form):
 def derived(password,salt):
     return hashlib.scrypt(password.encode(),salt=salt,n=2**15,r=8,p=1,dklen=64,maxmem=64*1024*1024)
 
+def issue_recovery(db, alias):
+    code = secrets.token_urlsafe(32)
+    db.execute("UPDATE citizen_identity SET recovery_hash=? WHERE alias=?", (digest(code), alias))
+    return code
+
 @router.post("/register")
 def register(body:Credentials):
     alias=body.alias.lower()
@@ -28,7 +33,46 @@ def register(body:Credentials):
     with connection(True) as db:
         if not db.execute("INSERT OR IGNORE INTO citizen_accounts VALUES(?,?,?)",(alias,salt,verification)).rowcount:
             raise HTTPException(409,"Choose another account alias.")
-    return {"created":True}
+        return {"created":True, "recovery_code":issue_recovery(db, alias)}
+
+class Recovery(Credentials):
+    recovery_code: SecretStr = Field(min_length=32, max_length=128)
+
+@router.post("/recover")
+def recover(body: Recovery):
+    alias = body.alias.lower()
+    salt = secrets.token_bytes(16)
+    verification = derived(body.password.get_secret_value(), salt)[:32]
+    with connection(True) as db:
+        code_hash = digest(body.recovery_code.get_secret_value())
+        changed = db.execute("UPDATE citizen_identity SET recovery_hash=NULL WHERE alias=? AND recovery_hash=?",
+                             (alias, code_hash)).rowcount
+        if not changed:
+            raise HTTPException(403, "Invalid account or recovery code.")
+        db.execute("UPDATE citizen_accounts SET salt=?, verification=? WHERE alias=?", (salt, verification, alias))
+        db.execute("DELETE FROM citizen_sessions WHERE alias=?", (alias,))
+        db.execute("UPDATE citizen_wallet SET recovery_hash=NULL WHERE alias=?", (alias,))
+        return {"recovery_code":issue_recovery(db, alias)}
+
+@router.post("/recovery-code")
+def rotate_recovery(authorization: str = Header(default="")):
+    with connection(True) as db:
+        return {"recovery_code":issue_recovery(db, citizen_alias(db, authorization))}
+
+def account_receipts(db, alias, token):
+    tickets = []
+    for row in db.execute("""SELECT c.id,c.receipt FROM citizen_wallet w JOIN triage_cases c ON c.id=w.case_id
+                             WHERE w.alias=? ORDER BY c.received DESC""", (alias,)):
+        secret = hmac.digest(token.encode(), row["id"].encode(), "sha256").hex()
+        db.execute("INSERT OR IGNORE INTO wallet_grants VALUES(?,?,?)", (digest(token), row["id"], digest(secret)))
+        tickets.append({"request_id": row["receipt"], "token": secret})
+    return tickets
+
+@router.post("/receipts")
+def sync_receipts(authorization: str = Header(default="")):
+    with connection(True) as db:
+        alias = citizen_alias(db, authorization)
+        return {"receipts":account_receipts(db, alias, authorization[7:])}
 
 @router.post("/login")
 def login(body:Credentials):
@@ -40,29 +84,29 @@ def login(body:Credentials):
         raise HTTPException(403,"Invalid account credentials.")
     token=secrets.token_urlsafe(32)
     with connection(True) as db:
+        if not db.execute("SELECT 1 FROM citizen_accounts WHERE alias=? AND verification=?", (alias,key[:32])).fetchone():
+            raise HTTPException(403,"Account credentials changed. Sign in again.")
         db.execute("DELETE FROM citizen_sessions WHERE expires<=?",(time.time(),))
         db.execute("INSERT INTO citizen_sessions VALUES(?,?,?)",(digest(token),alias,time.time()+3600))
-        tickets=[]
-        for row in db.execute("SELECT c.id,c.receipt FROM triage_cases c JOIN citizen_wallet w ON w.case_id=c.id WHERE w.alias=?",(alias,)):
-            secret=hmac.digest(key[32:],row["id"].encode(),"sha256").hex()
-            db.execute("UPDATE citizen_wallet SET recovery_hash=? WHERE case_id=? AND alias=?",(digest(secret),row["id"],alias))
-            tickets.append({"request_id":row["receipt"],"token":secret})
-        return {"token":token,"receipts":tickets}
+        db.execute("UPDATE citizen_wallet SET recovery_hash=NULL WHERE alias=? AND recovery_hash IS NOT NULL",(alias,))
+        return {"token":token,"receipts":account_receipts(db,alias,token)}
+
+def link_receipt(db, cid, alias):
+    parent=db.execute("SELECT parent FROM child_tickets WHERE child=?",(cid,)).fetchone()
+    if parent:
+        raise HTTPException(409,"Link the original complaint receipt to include all its child tickets.")
+    if db.execute("INSERT OR IGNORE INTO citizen_wallet VALUES(?,?,NULL)", (cid,alias)).rowcount:
+        audit(db,cid,"receipt_linked","citizen",decision="account wallet",reason="Saved to the authenticated citizen account.")
+    elif db.execute("SELECT alias FROM citizen_wallet WHERE case_id=?",(cid,)).fetchone()[0] != alias:
+        raise HTTPException(409,"This case already has a linked account.")
 
 @router.post("/wallet/{cid}")
 def connect(cid:str,authorization:str=Header(default=""),x_case_token:str=Header(default="")):
     with connection(True) as db:
-        session=db.execute("SELECT alias FROM citizen_sessions WHERE hash=? AND expires>?",(digest(authorization.removeprefix("Bearer ")),time.time())).fetchone()
-        if not session:
-            raise HTTPException(403,"Sign in again to save this receipt.")
+        alias=citizen_alias(db,authorization)
         row=row_for(db,cid)
         owner(row,x_case_token)
-        existing=db.execute("SELECT alias FROM citizen_wallet WHERE case_id=?",(cid,)).fetchone()
-        if existing and existing["alias"]!=session[0]:
-            raise HTTPException(409,"This case already has a linked account.")
-        if not existing:
-            db.execute("INSERT INTO citizen_wallet VALUES(?,?,NULL)",(cid,session[0]))
-            audit(db,cid,"receipt_linked","citizen",decision="account wallet",reason="Owner requested private account recovery.")
+        link_receipt(db,cid,alias)
     return {"linked":True}
 
 @router.post("/logout")
@@ -83,6 +127,8 @@ class Preferences(Form):
     reduce_motion:bool=False
 
 def citizen_alias(db,authorization):
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(403,"Sign in again to access your account.")
     session=db.execute("SELECT alias FROM citizen_sessions WHERE hash=? AND expires>?",
         (digest(authorization.removeprefix("Bearer ")),time.time())).fetchone()
     if not session:raise HTTPException(403,"Sign in again to manage your profile.")

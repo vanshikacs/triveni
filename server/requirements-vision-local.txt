@@ -1,0 +1,5 @@
+# Optional CPU image captioner. Model assets are provisioned separately on the server.
+torch>=2.6,<3
+torchvision>=0.21,<1
+transformers>=4.50,<5
+safetensors>=0.4,<1

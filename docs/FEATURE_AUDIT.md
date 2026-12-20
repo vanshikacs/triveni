@@ -1,5 +1,7 @@
 # TRIVENI feature verification
 
+This is the 8 December historical audit. The current implementation and acceptance boundaries are recorded in the [pilot evaluation matrix](PILOT.md).
+
 8 December 2026. This matrix covers the production web build and its FastAPI service. “Fully functional” applies to the expected MVP behavior in the second column. A simulation or a provider-dependent capability has its own row. Each test reference identifies an executed check or an explicit gap.
 
 | Feature | Expected behavior | Actual behavior and test result | Frontend | Backend | Persistent data | Dependencies | Status and limits |

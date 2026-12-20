@@ -1,6 +1,14 @@
 # TRIVENI AI · Team SheCodes
 
-[Five-case jury workspace, channel setup and acceptance results](docs/CHANNEL_RELEASE.md)
+For the v1.1 Android build, shared staging setup, live photo evaluation and device acceptance, see the [UP RISE presenter guide](docs/UP_RISE.md).
+
+For the current integrated build, start with the [pilot walkthrough and readiness matrix](docs/PILOT.md), [local acceptance results](docs/PILOT_TESTS.md) and [HTTP reference](docs/PILOT_API.md).
+
+## Five jury cases
+
+Open **Home → Five jury cases**, then choose **Citizen receipt** or **Staff case**. The five fictional incidents cover a water repair shared by 12 receipts, an Awadhi electrical hazard, a Bhojpuri road complaint with photo evidence, a verified sanitation repair and a police–medical accident. [Local jury workspace](http://localhost:5188/#home) · [Railway jury entrance](https://triveni-production.up.railway.app/jury-workspace/) · [Case IDs and recording guide](JURY_DEMO.md)
+
+If the Railway entrance returns 404, check the public health response for `jury_available`. A value of `false` means the running service needs a `TRIVENI_JURY_ACCESS_TOKEN` of at least 32 characters in its environment. Apply the service variable and deploy the change. Sign in at the jury entrance with username `jury` and that token. Startup seeds a separate fictional workspace. [Health check](https://triveni-production.up.railway.app/api/health) · [Setup instructions](JURY_DEMO.md#release-and-initialize)
 
 
 [9 December integration report and 38 release checks](docs/INTEGRATION_RELEASE.md) · [Open the citizen incident and department map](http://localhost:5174/#locations)
@@ -251,3 +259,6 @@ python tests/e2e_phase2.py
 The shell adapts VERA’s command navigation, priority badges, light palette and map interaction to TRIVENI’s existing React components. [Reference command center](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/frontend/src/components/admin/CommandCenter.tsx) · [Reference styles](https://github.com/samyyy25/VERA/blob/8fcf15627b05e8972918415adeafd0bb2f653db8/frontend/src/index.css)
 
 Home photograph by Iamaritraghosh, resized to WebP and displayed cropped and tinted. The image adaptation retains CC BY-SA 4.0. [Original photograph](https://commons.wikimedia.org/wiki/File:Rumi_Darwaza_in_Lucknow.jpg) · [License](https://creativecommons.org/licenses/by-sa/4.0/)
+## Three-device community demonstration
+
+Run the reporter, neighbor and roads officer against one persistent synthetic workspace. The [launch guide and measured acceptance report](docs/THREE_DEVICE.md) includes the device URLs, scoped accounts, HTTPS setup, notification configuration and reset procedure.

@@ -8,3 +8,10 @@ dist
 **/*.sqlite*
 **/*.db*
 test-shots
+*.zip
+*.apk
+release
+**/presenter-accounts.json
+**/railway-private.json
+**/*.p12
+**/*.dpapi

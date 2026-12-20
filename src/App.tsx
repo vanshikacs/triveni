@@ -63,7 +63,13 @@ function SignIn({route,enter,locale,workspace,scene}:{route:string;enter:(s:Staf
   </article></div>;
 }
 export default function App(){
-  const [[seg,param,incident],setRoute]=useState(readRoute);const [staff,setStaff]=useState<Staff|null>(null);
+  const [[seg,param,incident],setRoute]=useState(readRoute);const [staff,setStaff]=useState<Staff|null>(()=>{try{return JSON.parse(workspaceSession.getItem('triveni-staff-session')||'null');}catch{return null;}});
+  useLiveUpdates(staff?.token);
+  useEffect(()=>{if(!staff){workspaceSession.removeItem('triveni-staff-session');return;}
+    workspaceSession.setItem('triveni-staff-session',JSON.stringify(staff));
+    const expire=()=>setStaff(null);window.addEventListener('triveni-staff-expired',expire);
+    return()=>window.removeEventListener('triveni-staff-expired',expire);
+  },[staff]);
   const [locale,setLanguage]=useState<Locale>(()=>localStorage.getItem('triveni-interface-language')==='hi'?'hi':'en');
   const {reset}=useStore(),toast=useToast(),{ask,node}=useConfirm();
   function setLocale(v:Locale){localStorage.setItem('triveni-interface-language',v);setLanguage(v);}
@@ -81,12 +87,19 @@ export default function App(){
       setJuryAvailable(!!h.jury_available);
       setWorkspace(h.fictional_workspace?'demo':'staff');
       if(h.fictional_workspace)void request<Scenes&{token:string}>('/showcase/enter/citizen',{},{}).then(s=>{
-        if(active){workspaceSession.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);s.featured?.forEach(remember);setShowcase(s);}
+        if(active){
+          if(!workspaceSession.getItem('triveni-personal-account')){
+            workspaceSession.setItem('triveni-citizen-session',s.token);remember(s.multi);remember(s.active);s.featured?.forEach(remember);
+            window.dispatchEvent(new Event('triveni-account'));
+          }
+          setShowcase(s);
+        }
       }).catch(()=>{if(active)setExerciseError('Jury cases could not be loaded. Reload to retry.');});
     }).catch(()=>{if(active)setWorkspace('unavailable');});return()=>{active=false;};
   },[]);
-  async function demoRole(role:'water'|'medical'|'supervisor'){
-    try{setExerciseError('');setStaff(await demoSession(role));location.hash=role==='water'?'#desk/'+pathFor(showcase!.active).slice(7):role==='medical'?'#desk':'#analytics';}
+  async function demoRole(role:'water'|'medical'|'supervisor'|'officer'|'water-reviewer'){
+    try{setExerciseError('');const session=await demoSession(role);logout();setStaff(session);
+      location.hash=role==='water'?'#desk/'+pathFor(showcase!.active).slice(7):role==='medical'?'#desk':role==='supervisor'?'#analytics':'#review';}
     catch{setExerciseError('Exercise sign-in unavailable. Reload to retry.');}
   }
   const legacy=seg==='walkthroughReport'||seg==='walkthroughCommand'||seg==='intelligence'||seg==='walkthrough'||(seg==='command'&&param?.startsWith('INC-'));
@@ -104,7 +117,7 @@ export default function App(){
     finally{setEnteringDesk(false);}
   }
   function openReceipt(scene:FeaturedCase){
-    logout();location.hash='#history/'+pathFor(scene).slice(7);
+    remember(scene);logout();location.hash='#history/'+pathFor(scene).slice(7);
   }
   let screen;
   if(workspace==='demo'&&!showcase&&!exerciseError)screen=<p role="status" className="citizen-page">Opening jury workspace…</p>;
@@ -122,6 +135,7 @@ export default function App(){
   else if(seg==='review'||(seg==='command'&&!legacy))screen=<CaseQueue key={param} initialCase={param} credential={staff!.token}/>;
   else if(restricted)screen=<Tools key={seg} view={seg} staff={staff!}/>;
   else if(seg==='history')screen=<CaseHistory key={param} chosen={param}/>;
+  else if(seg==='community')screen=<Community key={param} issue={param}/>;
   else if(seg==='samman')screen=<JanSamman section={param}/>;
   else if(seg==='locations')screen=<Locations chosen={param} exercise={!!showcase}/>;
   else if(seg==='jury')screen=<Jury/>;
@@ -140,6 +154,7 @@ export default function App(){
     {featured.map(scene=><button disabled={enteringDesk} key={scene.slug} onClick={()=>staff?void openDesk(scene):openReceipt(scene)}>{scene.title}</button>)}
     <a href={'#history/'+pathFor(showcase.active).slice(7)}>Repair receipt</a><a href={'#history/'+pathFor(showcase.multi).slice(7)}>Split tickets</a>
     <button onClick={()=>void demoRole('water')}>Water desk</button><button onClick={()=>void demoRole('medical')}>Medical desk</button><button onClick={()=>void demoRole('supervisor')}>Exercise supervisor</button>
+    <button onClick={()=>void demoRole('officer')}>Central triage officer</button><button onClick={()=>void demoRole('water-reviewer')}>Urban water reviewer</button>
     <button onClick={()=>{logout();location.hash='#samman';}}>Citizen view</button>
     <button onClick={()=>ask({title:'Reset the fictional recording?',body:<p>Restore this fictional jury workspace to the seeded starting point.</p>,confirm:'Restore exercise',tone:'danger',onConfirm:async()=>{try{await request('/showcase/reset',{},{});workspaceSession.clear();location.hash='#samman';location.reload();}catch{setExerciseError('Reset failed. Please retry.');}}})}>Reset recording</button>
     </div></details></aside>}>
@@ -150,3 +165,5 @@ export default function App(){
         busy={enteringDesk} openDesk={scene=>void openDesk(scene)} openReceipt={openReceipt}/>}
     <Suspense fallback={<p className="citizen-page" role="status">Loading workspace…</p>}>{screen}</Suspense></PortalShell>{node}</InterfaceContext.Provider>;
 }
+import {useLiveUpdates} from './lib/live';
+import Community from './screens/Community';

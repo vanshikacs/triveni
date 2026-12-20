@@ -1,5 +1,32 @@
 # TRIVENI AI architecture
 
+## Shared complaint record
+
+```mermaid
+flowchart TD
+    Web[Web and Android PWA] --> Intake[Canonical FastAPI intake]
+    Audio[Reviewed transcript and optional recording] --> Intake
+    WA[Signed WhatsApp webhook] --> Conversation[JanVaani confirmation and replay handling]
+    Voice[Telephone speech and keypad] --> Conversation
+    Conversation --> Intake
+    Intake --> DB[(SQLite on a persistent volume)]
+    DB --> Triage[Leased analysis and recovery worker]
+    Triage --> Review[Structured extraction or multilingual fallback]
+    Review --> Routing[Jurisdiction check and incident candidates]
+    Routing --> DB
+    Staff[Officer review and department casework] <--> DB
+    Citizen[Citizen history, messages and feedback] <--> DB
+    DB --> Outbox[Notification and delivery queues]
+    Outbox --> Providers[Configured messaging and email providers]
+    Providers --> Callbacks[Authenticated delivery updates]
+    Callbacks --> DB
+    DB --> Admin[State administration and redacted receipt trace]
+```
+
+A web preview can run before registration. An accepted submission commits its original text, incident reference, provenance, selected media, account link and safety screen together. Classification runs after that commit. A worker reclaims abandoned processing leases and scans for older receipts awaiting analysis. Channel adapters confirm the report through the same intake function. Officers can change a case's incident membership while retaining its individual receipt and audit history.
+
+The pilot reference includes the physical schema, API contract, test evidence and release conditions. [Pilot evaluation](docs/PILOT.md)
+
 ## Command center and channel integration
 
 VERA reads a role-scoped incident projection at `GET /api/officer/command-center`. Case detail joins assessment evidence, reported observations, work state, case events and audit references. Maps load street tiles on request in staff mode. RELAY participant counts come from expiring membership records. Browser-only exercise activity has a separate session-storage namespace.
@@ -36,3 +63,6 @@ The current single-service SQLite design fits a small demonstration. At pilot sc
 This release exercised 10, 25, 50 and 100 concurrent synthetic requests against a loopback service. All 185 returned HTTP 200. The 100-request burst took 1.112 seconds (about 90 requests/s over that burst). Peak server RSS was 67.9 MiB. SQLite transaction contention, aggregate queries and background processing affect end-to-end latency. Restart and fresh-file backup restoration recovered the test case. This benchmark excludes external model inference, video and internet traffic. Population size does not determine concurrent users. [Release capacity measurements](docs/product-capacity.json)
 
 Run `python -m scripts.estimate_cost` or pass `--assumptions private-costs.json`. The calculator prints each rate, volume and allocation. The API fallback measurement incurred $0 in model fees. Actual Railway, network and staff costs have not been measured. Illustrative assumptions yield $24.43/month for 1,000 reports and 40 communication sessions and $1,157.68/month for 100,000 reports and 4,000 sessions. Each additional three-minute interpreted session contributes about $0.0484 in that scenario. These are planning estimates, not vendor quotes or demonstrated capacity. [Local capacity measurements](docs/stabilization-capacity.json)
+## Cross-device community verification
+
+The case audit and incident workload drive private citizen and department updates. Opted-in local infrastructure reports create a separate locality-scoped issue with private observations and durable recipient notices. Foreground clients wait on authorized HTTP cursors. A separate optional outbox handles Web Push. [Event flow, data relationships and delivery guarantees](docs/THREE_DEVICE.md#data-and-delivery)

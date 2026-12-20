@@ -57,10 +57,9 @@ type SR = { lang: string; interimResults: boolean; continuous: boolean; start: (
 export default function Report({ walkthrough = false,mode }: { walkthrough?: boolean;mode?:string }) {
   const { submit } = useStore();
   const toast = useToast();
-  const {locale,setLocale}=useInterface();
+  const {locale}=useInterface();
   const [localLang,setLocalLang]=useState<Lang>('hi');
   const lang=walkthrough?localLang:locale;
-  const setLang=walkthrough?setLocalLang:setLocale;
   const [voiceStatus,setVoiceStatus]=useState('');
   const [captureName,setCaptureName]=useState('');
   useEffect(()=>{if(walkthrough||!mode)return;
@@ -71,13 +70,18 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
   const [keepDraft,setKeepDraft]=useState(!walkthrough && !!workspaceSession.getItem(draftKey));
   const [text, setText] = useState(walkthrough ? SAMPLE_COMPLAINTS[0].text : workspaceSession.getItem(draftKey)||'');
   const [gpsStatus,setGpsStatus]=useState(''),[devicePosition,setDevicePosition]=useState('');
-  function applyPin(pin:string){setLocation(v=>[v.replace(/GPS .*/,'').trim().slice(0,220),pin].filter(Boolean).join(' '));setGpsStatus('Incident position added. You can edit it before submission.');}
-  const [attachment,setAttachment]=useState<{file:File;id:string}|null>(null);
-  async function attach(t:Ticket){
-    if(!attachment)return;
-    await request(pathFor(t)+'/evidence',headersFor(t),{upload_id:attachment.id,image:await readPhoto(attachment.file),caption:text.trim().length>=4?text.trim().slice(0,500):'Citizen photo · '+text.trim()});
-    setAttachment(null);
-  }
+  const [pinSource,setPinSource]=useState('');
+  function applyPin(pin:string,source='map_pin'){setPinSource(source);setLocation(v=>[v.replace(/GPS .*/,'').trim().slice(0,220),pin].filter(Boolean).join(' '));setGpsStatus('Incident position added. You can edit it before submission.');}
+  const [attachment,setAttachment]=useState<File|null>(null);
+  const previewImage=useRef<HTMLImageElement>(null);
+  const [recording,setRecording]=useState<File|null>(null),[transcript,setTranscript]=useState('');
+  const [voiceMethod,setVoiceMethod]=useState<'dictation'|'recording'>('dictation');
+  useEffect(()=>{
+    if(!attachment||!previewImage.current)return;
+    const url=URL.createObjectURL(attachment);
+    previewImage.current.src=url;
+    return ()=>URL.revokeObjectURL(url);
+  },[attachment]);
   useEffect(()=>{if(walkthrough)return;if(keepDraft && !live.record)workspaceSession.setItem(draftKey,text);else workspaceSession.removeItem(draftKey);},[keepDraft,text,live.record,walkthrough]);
   const [location, setLocation] = useState(walkthrough ? 'Sarai Devipur, Haidergarh, Barabanki' : '');
   const [locationId, setLocationId] = useState('');
@@ -122,6 +126,8 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
     void assessDraft(text,locationId,location,next);
   }
   const [photo, setPhoto] = useState<string | null>(null);
+  const [shareLocal,setShareLocal]=useState(false);
+  useEffect(()=>{if(live.record)setShareLocal(false);},[live.record]);
   const [channel, setChannel] = useState<Channel>('text');
   const [phase, setPhase] = useState<'form' | 'processing' | 'done'>('form');
   const [step, setStep] = useState(0);
@@ -144,7 +150,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
 
   function loadSample(i: number) {
     const s = SAMPLE_COMPLAINTS[i];
-    setLang(s.lang); setText(s.text); setChannel('text');
+    setLocalLang(s.lang); setText(s.text); setChannel('text');
     const p = placeById(s.placeId);
     if (p) setLocation(`${p.village}, ${p.block}, ${p.district}`);
   }
@@ -171,6 +177,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
       rec.interimResults = true; rec.continuous = false;
       rec.onresult = (e) => {
         const transcript = Array.from(e.results).map((r) => r[0].transcript).join(' ');
+        setTranscript(transcript.slice(0,4000));setVoiceMethod('dictation');
         setText([text.trim(),transcript].filter(Boolean).join(' ').slice(0,4000)); setChannel('voice');
       };
       rec.onerror = () => { setListening(false);setVoiceStatus('Microphone access failed. Check your microphone permission or type below.'); toast({ tone: 'error', text: 'Microphone unavailable here. Type your report below.' }); };
@@ -181,11 +188,21 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
     }
   }
 
+  function register(ticket?:Ticket){
+    return live.submit({text:text.trim()||(attachment?'Photograph submitted for infrastructure review.':''),location:location.trim(),location_id:locationId||null,share_local_issue:shareLocal,
+      emergency:mode==='emergency',answers,preferred_language:reportLanguage,
+      source:{method:recording?'recording':channel==='voice'?voiceMethod:'text',original_transcript:transcript||null,
+        location_source:pinSource||(location.trim()||locationId?'manual':'unspecified')}},
+      ticket,attachment||recording?async()=>({
+        photo:attachment?await readPhoto(attachment,12):undefined,
+        recording:recording?{mime:recording.type.split(';')[0],content:await readPhoto(recording)}:undefined,
+      }):undefined);
+  }
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!walkthrough) {
       if(!reviewed&&(!live.ticket||sample)){await assessDraft();return;}
-      if(!sample&&text.trim())await live.submit(text.trim(),location.trim(),locationId||null,attachment?attach:undefined,mode==='emergency',reviewed?.ticket,answers,reportLanguage);
+      if(!sample&&text.trim())await register(reviewed?.ticket);
       return;
     }
     if (text.trim().length < 12) { toast({ tone: 'error', text: 'Describe the problem in at least a few words.' }); return; }
@@ -215,13 +232,23 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
     }
   };
 
-  const photoOptions=<div id="photo-options" tabIndex={-1} className="capture-box"><label className="block mt-3">Attach a photo · JPEG or PNG up to 2 MiB
+  const choosePhoto=(file?:File)=>{
+    if(file&&(!['image/jpeg','image/png'].includes(file.type)||file.size>12*1024*1024)){
+      setAttachment(null);setCaptureName('Choose a JPEG or PNG up to 12 MiB.');return;
+    }
+    setAttachment(file||null);setCaptureName(file?.name||'');
+  };
+  const photoOptions=<div id="photo-options" tabIndex={-1} className="capture-box"><label className="block mt-3">Attach a photo · JPEG or PNG up to 12 MiB
                 <input key={live.ticket?.request_id || 'new'} className="field" type="file" accept="image/jpeg,image/png" onChange={e=>{
-                  const file=e.target.files?.[0];if(file&&file.size>2*1024*1024){e.target.value='';setAttachment(null);toast({tone:'error',text:'Choose a photo up to 2 MiB.'});return;}
-                  setAttachment(file?{file,id:crypto.randomUUID()}:null);
+                  choosePhoto(e.target.files?.[0]);
                 }}/><small>Describe the photo in your report for staff review.</small></label>
-                <label className="camera-trigger"><ImagePlus size={18}/> {lang==='hi'?'कैमरा खोलें':'Use camera'}<input className="sr-only" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024){setCaptureName('Photo is too large. Choose a smaller photo or continue with text.');return;}setAttachment({file,id:crypto.randomUUID()});setCaptureName(file.name);}}/></label>
-                <small role="status">{captureName||'If camera access is denied, choose a saved photo or continue with text.'}</small></div>;
+                <label className="camera-trigger"><ImagePlus size={18}/> {lang==='hi'?'कैमरा खोलें':'Use camera'}<input className="sr-only" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>choosePhoto(e.target.files?.[0])}/></label>
+                {attachment&&<img ref={previewImage} className="max-h-48 rounded" alt="Selected complaint photo"/>}
+                <small role="status">{captureName||'If camera access is denied, choose a saved photo or continue with text.'}</small>
+                {!!workspaceSession.getItem('triveni-citizen-session')&&mode!=='emergency'&&<label className="local-consent"><input type="checkbox" checked={shareLocal} onChange={e=>setShareLocal(e.target.checked)}/>{lang==='hi'?'पड़ोसियों से इस सार्वजनिक समस्या पर जानकारी माँगें':'Invite local observations about this public infrastructure issue'}</label>}
+                {shareLocal&&<small>{lang==='hi'?'केवल क्षेत्र और श्रेणी साझा होगी। फ़ोटो की पहले अधिकारी समीक्षा करेंगे।':'Neighbors see the general locality and category. An officer must review the photo before sharing it.'}</small>}
+                {attachment&&!live.record&&<button type="button" disabled={live.busy||checking} className="primary-link" onClick={()=>void register(reviewed?.ticket)}>{lang==='hi'?'फ़ोटो सहित अभी दर्ज करें':'Submit photo report now'}</button>}
+                {live.progress!==null&&<label>Photo upload <progress max={100} value={live.progress}/> {live.progress}%</label>}</div>;
   return (
     <div className="report-page mx-auto max-w-[1280px] px-4 sm:px-6 py-8 grid lg:grid-cols-12 gap-6">
       <form onSubmit={onSubmit} className="lg:col-span-7" aria-label="Complaint form">
@@ -230,14 +257,14 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
             <h1 lang={lang} className="font-display text-[28px] font-semibold leading-tight">{t.title}</h1>
             <p lang={lang} className="mt-2 text-[15px] text-muted max-w-xl">{t.sub}</p>
           </div>
-          <div role="radiogroup" aria-label="Language" className="inline-flex rounded-[6px] border border-line-strong p-0.5 bg-surface">
+          {walkthrough && <div role="radiogroup" aria-label="Language" className="inline-flex rounded-[6px] border border-line-strong p-0.5 bg-surface">
             {(['hi', 'en'] as Lang[]).map((l) => (
-              <button key={l} type="button" role="radio" aria-checked={lang === l} onClick={() => setLang(l)}
+              <button key={l} type="button" role="radio" aria-checked={lang === l} onClick={() => setLocalLang(l)}
                 className={cx('px-3 h-8 rounded-[4px] text-[14px]', lang === l ? 'bg-indigo text-white' : 'text-muted hover:text-ink')}>
                 {l === 'hi' ? 'हिन्दी' : 'English'}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
         {!walkthrough&&!live.record&&<ol className="intake-steps" aria-label="Reporting steps">{(lang==='hi'?['अपनी समस्या बताएं','स्थान की पुष्टि','आकलन देखें','दर्ज करें और स्थिति देखें']:['Tell us your problem','Confirm the location','Review the assessment','Register and track']).map((title,i)=><li key={title} aria-current={(reviewed?2:text.trim()?1:0)===i?'step':undefined}>{i+1}. {title}</li>)}</ol>}
@@ -264,7 +291,9 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                 )}
               </div>
             </div>
-            {!walkthrough&&<details className="my-2" open={mode==='voice'||undefined}><summary>Record or upload audio for transcription</summary><AudioCapture onText={v=>{setText(v);setChannel('voice');}}/></details>}
+            {!walkthrough&&<details className="my-2" open={mode==='voice'||undefined}><summary>Record or upload audio for transcription</summary><AudioCapture onText={v=>{setTranscript(v);setText(v);setChannel('voice');setVoiceMethod('recording');}}
+              onAttach={clip=>setRecording(new File([clip],'Original recording',{type:clip.type}))}/>
+              {recording&&<p role="status">Original recording selected for the private case file. <button type="button" onClick={()=>setRecording(null)}>Remove recording</button></p>}</details>}
             <textarea id="complaint" required maxLength={4000} lang={lang} value={text} onChange={(e) => { setText(e.target.value); setChannel('text'); }} rows={6}
               className={cx('field resize-y text-[17px] leading-[1.75] min-h-[168px]', lang === 'hi' && 'hi')} />
             {(voiceSim || channel === 'voice') && (
@@ -290,7 +319,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
               <label htmlFor="loc" lang={lang} className="text-[14px] font-medium block mb-2">{t.location}</label>
               <div className="relative">
                 <MapPin className="size-4 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden />
-                <input id="loc" value={location} maxLength={300} onChange={(e) => setLocation(e.target.value)} className="field pl-8" />
+                <input id="loc" value={location} maxLength={300} onChange={(e) => {setLocation(e.target.value);setPinSource('');}} className="field pl-8" />
               </div>
               {!walkthrough&&<><Button type="button" size="sm" onClick={()=>{
                 if(!navigator.geolocation){setGpsStatus('GPS unavailable. Enter your address or landmark.');return;}
@@ -300,7 +329,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                   const coord='GPS '+p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5)+radius;
                   setDevicePosition(coord);setGpsStatus('Device position found. Confirm only if the incident is here.');
                 },()=>setGpsStatus('Location unavailable. Enter your address or landmark.'),{timeout:8000});
-              }}>Use my GPS location</Button><p aria-live="polite">{gpsStatus}</p>{devicePosition&&<Button type="button" size="sm" onClick={()=>{applyPin(devicePosition);setDevicePosition('');}}>Use device position as incident site</Button>}<IncidentPin onApply={applyPin}/></>}
+              }}>Use my GPS location</Button><p aria-live="polite">{gpsStatus}</p>{devicePosition&&<Button type="button" size="sm" onClick={()=>{applyPin(devicePosition,'device_confirmed');setDevicePosition('');}}>Use device position as incident site</Button>}<IncidentPin onApply={applyPin}/></>}
               {!walkthrough&&mode!=='photo'&&photoOptions}
               {walkthrough && <p className="mt-1.5 text-[12px] text-faint">Demo places are fictional villages in real districts.</p>}
             </div>
@@ -348,7 +377,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
           {!!answers.length&&<details><summary>Review clarification answers</summary>{answers.map(a=><p key={a.key}>{a.key} · {a.value}</p>)}<button type="button" onClick={()=>{setAnswers([]);setAnswer('');void assessDraft(text,locationId,location,[]);}}>Edit answers</button></details>}
           {sample&&<button type="button" className="quiet-btn" onClick={()=>{setSample(false);setReview(null);setText('');setLocation('');setLocationId('');}}>Start my own report</button>}</section>}
           {!walkthrough&&!sample&&!reviewed&&!live.record&&<p className="text-sm text-muted">{lang==='hi'?'आकलन के लिए विवरण और चुना हुआ स्थान भेजें। जानकारी जाँचने के बाद ही शिकायत दर्ज होगी।':'Review sends your description and chosen area for assessment. You can edit both before registering.'}</p>}
-          {previewError&&<p role="alert">{previewError} <button type="button" onClick={()=>void assessDraft()}>Retry assessment</button>{!sample&&<button type="button" onClick={()=>void live.submit(text,location,locationId||null,attachment?attach:undefined,mode==='emergency',undefined,answers,reportLanguage)}>Register for officer review</button>}</p>}
+          {previewError&&<p role="alert">{previewError} <button type="button" onClick={()=>void assessDraft()}>Retry assessment</button>{!sample&&<button type="button" onClick={()=>void register()}>Register for officer review</button>}</p>}
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <Button type="submit" disabled={(sample&&!!reviewed)||checking} variant="primary" size="lg">
               {phase === 'processing' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
@@ -364,6 +393,11 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
         {!sample&&<WhatsAppUpdates cid={live.record?.id} token={live.record?live.ticket?.token:undefined}/>}
         {live.record && <><div className="break-all">{live.record.id}</div>
           <p>{live.record.stage.replaceAll('_',' ')} {live.record.current?.urgency}</p>
+          {(!live.record.current||live.record.stage==='processing')?<p role="status">Analysis pending</p>:
+            <p role="status">{live.record.run_info?.photo_state==='provider_observed'
+              ? 'Live AI photo analysis completed · '+live.record.run_info.model_version
+              :live.record.run_info?.fallback?'Fallback analysis completed':live.record.run_info?.model_version?'Live AI analysis completed':'Assessment recorded'}
+              {(['officer_review','provider_failed'].includes(live.record.run_info?.photo_state||'')||live.record.current?.observations?.includes('image inconclusive')||live.record.current?.uncertainty?.length)?' · Officer review required':''}</p>}
           {(live.record.safety.length > 0 || live.record.current?.urgency === 'P1') &&
             <p className="text-alarm">Possible immediate danger. <a className="underline" href="tel:112">Call 112 now</a></p>}
           {live.record.run_info?.fallback && <p>Limited rules fallback · {live.record.run_info.fallback.replaceAll('_',' ')}. {live.record.stage === 'reviewed' ? 'An officer reviewed this case.' : 'An officer can review this case.'}</p>}
@@ -378,12 +412,12 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
           <details><summary>Add evidence or photo</summary><EvidenceForm path={pathFor(live.ticket)} headers={headersFor(live.ticket)} done={async()=>toast({tone:'success',text:'Evidence saved to your case timeline.'})}/></details></>}
         {!live.record && <><p>After the server saves your report, your case ID appears here. You can then attach a photo or written evidence.</p>
           <label><input type="checkbox" checked={keepDraft} onChange={e=>setKeepDraft(e.target.checked)}/> Save my unsent text in this tab for recovery</label></>}
-        {live.error && <div role="alert"><strong>{live.record?'Case saved · update interrupted':'Submission unconfirmed'}</strong><p>{live.error}</p><p>Reconnect and retry with this receipt. For routine assistance call <a href="tel:1076">1076</a>.</p></div>}{attachment&&live.ticket&&live.record&&!live.busy&&<Button onClick={()=>void attach(live.ticket!).catch(e=>toast({tone:'error',text:errorText(e)}))}>Retry photo attachment</Button>}
+        {live.error && <div role="alert"><strong>{live.record?'Case saved · update interrupted':'Submission unconfirmed'}</strong><p>{live.error}</p><p>Reconnect and retry with this receipt. For routine assistance call <a href="tel:1076">1076</a>.</p></div>}
         {live.busy && <p>{live.record?'Complaint received — processing assessment.':'Saving your report…'}</p>}
         {live.ticket && <div className="flex flex-wrap gap-2">
           <Button disabled={live.busy} onClick={live.refresh}>Refresh receipt</Button>
           {live.record && ['received','processing','fallback_review'].includes(live.record.stage) && <Button disabled={live.busy} onClick={live.retry}>Retry analysis</Button>}
-          {live.record && <Button disabled={live.busy} onClick={() => {live.clear();setReview(null);setAnswers([]);setAnswer('');setPreviewError('');attempt.current=null;setText('');setLocation('');setLocationId('');setShowLocation(false);setAttachment(null);setCaptureName('');setGpsStatus('');}}>New report</Button>}
+          {live.record && <Button disabled={live.busy} onClick={() => {live.clear();cache.current.clear();setChannel('text');setRecording(null);setTranscript('');setPinSource('');setDevicePosition('');setReview(null);setAnswers([]);setAnswer('');setPreviewError('');attempt.current=null;setText('');setLocation('');setLocationId('');setShowLocation(false);setAttachment(null);setCaptureName('');setGpsStatus('');}}>New report</Button>}
         </div>}
       </aside> : <aside className="lg:col-span-5" aria-live="polite">
         <div className="panel p-5 sm:p-6 lg:sticky lg:top-24">

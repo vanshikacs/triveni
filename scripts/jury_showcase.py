@@ -68,7 +68,9 @@ def run(port, workspace=None, seed_only=False, ready_file=None):
         from server.showcase_cases import SCENES, seed_five
         officer,reviewer,water=[secrets.token_urlsafe(36) for _ in range(3)]
         desk_accounts={"exercise_water":{"token":water,"department":"TRV-water-rural"},
-                      "exercise_medical":{"token":secrets.token_urlsafe(36),"department":"TRV-health"}}
+                      "exercise_medical":{"token":secrets.token_urlsafe(36),"department":"TRV-health"},
+                      "water_reviewer":{"token":secrets.token_urlsafe(36),"department":"TRV-water-urban",
+                                        "role":"department_supervisor","location_ids":["municipal_corporation-249234"]}}
         for slug,_,_,_,_,department,*_ in SCENES:
             desk_accounts["featured_"+slug]={"token":secrets.token_urlsafe(36),"department":department}
         os.environ.update(TRIVENI_DATA_DB=str(path if baseline.exists() else seed_path),TRIVENI_SERVE_WEB="1",TRIVENI_DEMO_MODE="1",
@@ -136,8 +138,10 @@ def run(port, workspace=None, seed_only=False, ready_file=None):
         @app.middleware("http")
         async def serialize(request:Request,call_next):
             if not request.url.path.startswith("/api/"):return await call_next(request)
+            if request.method=="GET" and request.url.path.startswith("/api/live/"):
+                return await call_next(request)
             if request.method=="POST" and (request.headers.get("sec-fetch-site")=="cross-site" or
-                request.headers.get("origin") not in {None,f"http://localhost:{port}",f"http://127.0.0.1:{port}"}):
+                request.headers.get("origin") not in {None,f"http://localhost:{bound}",f"http://127.0.0.1:{bound}"}):
                 return Response(status_code=403)
             async with gate:
                 response=await call_next(request)
@@ -149,19 +153,23 @@ def run(port, workspace=None, seed_only=False, ready_file=None):
                 result=accounts.login(accounts.Credentials(alias="jury_reporter_0",password=password))
                 return {"token":result["token"],**scenes}
             if role in {"water","supervisor"}:return cases.login("Bearer "+(water if role=="water" else reviewer))
+            if role=="officer":return cases.login("Bearer "+officer)
+            if role=="water-reviewer":return cases.login("Bearer "+desk_accounts["water_reviewer"]["token"])
             if role=="medical":return cases.login("Bearer "+desk_accounts["exercise_medical"]["token"])
             if role.startswith("case-"):
                 scene=next((s for s in scenes["featured"] if "case-"+s["slug"]==role),None)
                 if scene:
                     cid="TC-"+scene["request_id"].replace("-","")
                     decision=cases.get_case(cid,scene["token"])["current"] or {}
-                    assigned=next((a for a in desk_accounts.values() if a["department"]==decision.get("suggested_department")),None)
+                    assigned=next((a for a in desk_accounts.values() if a["department"]==decision.get("suggested_department")
+                                   and a.get("role","department_officer")=="department_officer"),None)
                     if assigned:return cases.login("Bearer "+assigned["token"])
                     raise HTTPException(409,"Open the exercise supervisor to review this case's current assignment.")
             raise HTTPException(404)
         @app.post("/api/showcase/reset")
         def reset():
             copy_db(baseline,path)
+            cases.initialize()
             return {"reset":True}
         app.mount("/",real_app)
         config=uvicorn.Config(app,host="127.0.0.1",port=port,access_log=False)

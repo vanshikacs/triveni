@@ -45,6 +45,7 @@ export default function Performance() {
   const [data, save] = useState<Report | null>(null),
     [error, fail] = useState(''),
     [loading, busy] = useState(true);
+  useRecordRefresh(bump);
   useEffect(() => {
     let valid = true;
     busy(true);
@@ -221,3 +222,4 @@ export default function Performance() {
     </section>
   );
 }
+import {useRecordRefresh} from '../lib/live';

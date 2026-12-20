@@ -1,5 +1,13 @@
 # Security and access
 
+## Pilot build
+
+For pre-upgrade accounts, the first successful login replaces legacy wallet access with session-bound receipt grants. Existing original receipt files continue to work. Share only the TC reference during a presentation.
+
+Citizen registration issues an offline recovery code. Account recovery consumes its digest, changes the scrypt verifier, invalidates the account sessions and returns a replacement code in one transaction. New account-derived receipt grants expire with their issuing session. Original private receipts remain bearer credentials. Staff profiles contain role, enabled state and configured scope. Provisioning credentials remain in server configuration. The state administrator's database trace returns opaque identifiers, event names and outcomes. It excludes complaint text, precise locations, media and secrets.
+
+Uploaded photos are size-limited and re-encoded. Private web intake recordings have MIME and container checks and receipt-scoped playback. The recorder can send audio to a configured transcription provider with consent. Authentication endpoints have a separate process-local request budget. A public pilot still needs agreed retention periods for civic records, device acceptance, approved hosting, off-system audit custody and independent security review. [Readiness and evidence](docs/PILOT.md)
+
 ## Command-center release
 
 The public VERA exercise contains fictional records and writes only to its browser session. Operational data, exports, delivery acknowledgements, source excerpts and room participation use existing server-side scope checks. The private map requests external tiles only after staff activation. An export records an audit event. CSV fields beginning with spreadsheet formula characters are escaped.

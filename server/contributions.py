@@ -46,7 +46,14 @@ def qualified_credits(db):
           LEFT JOIN child_tickets t ON t.child=c.id JOIN citizen_wallet w ON w.case_id=coalesce(t.parent,c.id)
           WHERE iw.status='verified' AND c.id NOT IN (SELECT child FROM withdrawn_tickets)
           AND coalesce((SELECT v.state FROM verification_reviews v WHERE v.case_id=c.id AND v.state IN ('genuine','confirmed_bogus') ORDER BY id DESC LIMIT 1),'genuine')='genuine'
-          GROUP BY w.alias,c.incident_id,x.kind ORDER BY at DESC""")
+          GROUP BY w.alias,c.incident_id,x.kind
+          UNION ALL SELECT k.alias,c.incident_id,c.location_id,'verified_local_evidence',1,min(l.at),min(c.id)
+          FROM observation_awards a JOIN local_contributions k ON k.id=a.contribution AND k.revision=a.revision
+          JOIN local_issues i ON i.id=k.issue JOIN triage_cases c ON c.id=i.case_id AND c.incident_id=a.incident_id
+          JOIN incident_work iw ON iw.incident_id=c.incident_id JOIN triage_log l ON l.seq=a.event
+          WHERE k.state='reviewed' AND iw.status='verified' AND c.id NOT IN (SELECT child FROM withdrawn_tickets)
+          AND coalesce((SELECT v.state FROM verification_reviews v WHERE v.case_id=c.id AND v.state IN ('genuine','confirmed_bogus') ORDER BY id DESC LIMIT 1),'genuine')='genuine'
+          GROUP BY k.alias,c.incident_id ORDER BY at DESC""")
 
 @router.get("/citizen/contributions")
 def standings(authorization:str=Header(default="")):
@@ -60,7 +67,11 @@ def standings(authorization:str=Header(default="")):
         for r in records:
             area=district(r["location_id"]) or "District unverified"
             state[r["alias"]]+=r["points"];regions[area][r["alias"]]+=r["points"]
-            if r["alias"]==alias:history.append({k:r[k] for k in ("kind","points","at","case_id","incident_id")}|{"district":area})
+            if r["alias"]==alias:
+                item={k:r[k] for k in ("kind","points","at","case_id","incident_id")}
+                if r["kind"]=="verified_local_evidence":
+                    item.update(case_id="Local observation",incident_id="local-"+digest(r["incident_id"]+alias)[:20])
+                history.append(item|{"district":area})
         def rank(group):
             return {"rank":1+sum(v>group[alias] for v in group.values()) if alias in group else None,"eligible":len(group)}
         n=len({r["incident_id"] for r in history})

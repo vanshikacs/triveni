@@ -43,16 +43,24 @@ export function RecordView({detail,headers}:{detail:Detail;headers:Record<string
   const coords=detail.location.match(/GPS\s+(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
   return <div className="space-y-4 min-w-0">
     {headers.Authorization&&<IncidentBrief cid={detail.case.id} token={headers.Authorization} revision={detail.work.revision}/>}
+    {headers.Authorization&&<LocalEvidence key={detail.case.id} cid={detail.case.id} token={headers.Authorization.slice(7)}/>}
+    {headers.Authorization&&<p>{detail.reporter_reference||'Guest receipt'} · {dateTime(detail.case.received)} · <a className="underline" href={'#review/'+detail.case.id}>Review routing and incident links</a></p>}
+    {detail.case.run_info?.suggested_title&&<p><strong>{detail.case.run_info.suggested_title}</strong>{detail.work.status==='new'&&<> · {detail.case.run_info.next_action}</>}</p>}
     {headers['X-Case-Token']&&<WhatsAppUpdates key={detail.case.id} cid={detail.case.id} token={headers['X-Case-Token']}/>}
     {!!detail.required_work?.length&&<section><h3>Required department work</h3>{detail.required_work.map(w=><p key={w.department}>{departmentName(w.department)} · {human(w.state)} · first review {w.due?dateTime(w.due):'pending'}</p>)}</section>}
     {detail.intake_answers?.length?<details><summary>Citizen clarification answers</summary>{detail.intake_answers.map(a=><p key={a.key}>{human(a.key)} · {a.value}</p>)}</details>:null}<StatusAudio cid={detail.case.id} headers={headers} brief={!!headers.Authorization}/>
     <p>Individual case status · <strong className={detail.case_status==='verified'?'status-pill verified':'status-pill'}>{human(detail.case_status)}</strong></p>
     <div className="source-block"><h3 className="source-label">Citizen-reported</h3><blockquote className="border-l-2 border-indigo pl-3 whitespace-pre-wrap">{detail.original_text}</blockquote>
+      {detail.intake_source&&<details><summary>Intake details</summary><p>{detail.intake_source.channel} · {detail.intake_source.method} · Location source · {human(detail.intake_source.location_source)}</p>
+        {detail.intake_source.preferred_language&&<p>Selected language · {detail.intake_source.preferred_language}</p>}
+        {detail.intake_source.original_transcript&&<><h4>Transcript before editing</h4><p>{detail.intake_source.original_transcript}</p></>}
+        {detail.intake_source.audio_event&&<a href={'#messages/'+detail.case.id}>Play original recording in the private conversation</a>}</details>}
       <p>{detail.location || detail.case.location_id || 'Location pending verification'}</p>
       {coords&&<a className="underline" rel="noreferrer" target="_blank" href={'https://www.openstreetmap.org/?mlat='+coords[1]+'&mlon='+coords[2]+'#map=16/'+coords[1]+'/'+coords[2]}>Open shared coordinates on OpenStreetMap</a>}</div>
     {detail.case.original&&detail.case.stage==='reviewed'&&<details className="assessment-block"><summary>Original recorded recommendation</summary><p>{detail.case.original.category} · {detail.case.original.urgency} · {detail.case.original.suggested_department||'Routing abstention'}</p><p>{detail.case.original.summary}</p>{detail.case.original.evidence?.map((s,i)=><blockquote key={i}>“{s}”</blockquote>)}</details>}
     {d&&<div className="assessment-block"><h3 className="source-label">{detail.case.stage==='reviewed'?'Officer-reviewed decision':detail.case.run_info?.fallback?'Rules-based assessment':'AI-inferred assessment'}</h3>
       <p>{d.summary}</p><p>{d.category} · {d.urgency} · {d.suggested_department||'Department pending review'}</p>
+      {!!d.observations?.length&&<p>AI-observed in the photograph · {d.observations.join(', ')}</p>}
       {d.evidence?.map((v,i)=><blockquote key={i}>“{v}”</blockquote>)}{d.uncertainty?.length?<p>Review flags · {d.uncertainty.map(human).join(', ')}</p>:null}
       {d.clarification_question&&<p>{d.clarification_question}</p>}</div>}
     {(detail.case.safety.length>0||d?.urgency==='P1')&&<div className="rounded bg-alarm-wash p-3"><strong>Emergency incident brief</strong>
@@ -106,6 +114,12 @@ function CitizenCase({ticket}:{ticket:Ticket}){
 
 export default function CaseHistory({chosen}:{chosen?:string}){
  const {locale}=useInterface(),task=useTask(),[items,setItems]=useState(receipts);
+ useEffect(()=>{
+   const refresh=()=>setItems(receipts());
+   window.addEventListener('triveni-wallet-updated',refresh);
+   window.addEventListener('triveni-account',refresh);
+   return ()=>{window.removeEventListener('triveni-wallet-updated',refresh);window.removeEventListener('triveni-account',refresh);};
+ },[]);
  const [selected,setSelected]=useState(()=>chosen?(receipts().find(t=>pathFor(t).slice(7)===chosen)?.request_id||chosen.slice(3)):receipts()[0]?.request_id||'');
  const direct=items.find(t=>t.request_id===selected);
  const directory=useCaseDirectory(undefined,!chosen||!direct),child=directory.rows.find(r=>r.id===chosen);
@@ -114,7 +128,8 @@ export default function CaseHistory({chosen}:{chosen?:string}){
     <p>Receipts stay in this browser tab. Save a private receipt to reopen your case on another device. Anyone with that file can access the case.</p>
     {!!items.length&&!chosen&&<div className="receipt-cards">{items.map(t=>{const id=pathFor(t).slice(7),r=directory.rows.find(x=>x.id===id);return <article key={t.request_id}><h2>{human(r?.title||'Complaint receipt')}</h2><a href={'#history/'+id}>{id}</a>{r&&<><p>{departmentName(r.department)} · {human(r.status)}</p>{r.received&&<small>{dateTime(r.received)} · {Math.max(0,Math.floor((Date.now()/1000-r.received)/3600))} hours elapsed</small>}<p>{r.update}</p><p>Next · {r.workStatus==='awaiting_feedback'?'Review the repair evidence':r.workStatus==='verified'?'Reopen if the issue returns':'Check department updates'}</p></>}<StatusAudio cid={id} headers={headersFor(t)}/></article>})}</div>}
     <div className="flex flex-wrap items-end gap-3">{!!items.length&&<label>Saved complaint<select className="field" value={selected} onChange={e=>{setSelected(e.target.value);location.hash="#history/TC-"+e.target.value.replaceAll("-","");}}>{child&&!items.some(t=>t.request_id===selected)&&<option value={selected}>{child.id}</option>}{items.map(t=><option key={t.request_id} value={t.request_id}>{pathFor(t).slice(7)}</option>)}</select></label>}
-      {ticket&&<Button onClick={()=>saveFile('triveni-private-receipt.json',ticket)}>Save private receipt</Button>}
+      {direct&&!direct.account&&<Button onClick={()=>saveFile('triveni-private-receipt.json',direct)}>Save private receipt</Button>}
+      {direct?.account&&<p>Saved to your private account. Sign in to recover this complaint on another device.</p>}
       <label>Open private receipt<input type="file" accept=".json" className="field" onChange={e=>{const file=e.target.files?.[0];if(file)void task.run(async()=>{
         if(file.size>4096)throw new Error('Invalid receipt file.');const t=JSON.parse(await file.text()) as Ticket;
         if(!/^[0-9a-f-]{36}$/i.test(t.request_id)||typeof t.token!=='string'||t.token.length>160)throw new Error('Invalid receipt file.');
@@ -122,5 +137,8 @@ export default function CaseHistory({chosen}:{chosen?:string}){
       });}}/></label></div>
     {directory.error&&<p role="alert">{directory.error} <button onClick={directory.retry}>Retry</button></p>}{task.error&&<p role="alert">{task.error}</p>}{ticket?<CitizenCase key={selected} ticket={ticket}/>:directory.busy&&chosen?<p role="status">Looking up your receipt…</p>:<p>{chosen?'This complaint needs its private receipt.':'No saved complaints in this tab.'} <a href="#report">Report an issue</a></p>}
 
+ {chosen&&!ticket&&/^TC-[0-9a-f]{32}$/.test(chosen)&&<a href="#profile" onClick={()=>workspaceSession.setItem('triveni-receipt-return',chosen)}>Sign in to recover this receipt</a>}
  <a className="quiet-btn" href="#samman">Jan Samman · contribution history →</a></section>;
 }
+import {LocalEvidence} from './Community';
+import {workspaceSession} from '../lib/workspace';

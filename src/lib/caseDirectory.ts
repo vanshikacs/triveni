@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { headersFor, pathFor, receipts, request } from './live';
+import { headersFor, pathFor, receipts, request, restoreWallet, type Ticket } from './live';
+import {workspaceSession} from './workspace';
 import { type Detail, errorText } from './workflow';
 import { type Incident, type Pin } from './vera';
 
@@ -41,10 +42,20 @@ export function useCaseDirectory(token?: string, enabled = true) {
     [error, setError] = useState(''),
     [version, bump] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     const change = () => bump((n) => n + 1);
+    const refresh = () => { if (document.visibilityState === 'visible') change(); };
     window.addEventListener('triveni-account', change);
-    return () => window.removeEventListener('triveni-account', change);
-  }, []);
+    window.addEventListener('triveni-record-updated', change);
+    window.addEventListener('focus', refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => {
+      window.removeEventListener('triveni-account', change);
+      window.removeEventListener('triveni-record-updated', change);
+      window.removeEventListener('focus', refresh);
+      window.clearInterval(timer);
+    };
+  }, [enabled]);
   useEffect(() => {
     if (!enabled) {
       setBusy(false);
@@ -91,6 +102,12 @@ export function useCaseDirectory(token?: string, enabled = true) {
               supporting: true,
             });
       } else {
+        const session = workspaceSession.getItem('triveni-citizen-session');
+        if (session) {
+          const wallet = await request<{receipts:Ticket[]}>('/citizen/receipts',{Authorization:'Bearer '+session},{});
+          if (!active || workspaceSession.getItem('triveni-citizen-session') !== session) return;
+          restoreWallet(wallet.receipts);
+        }
         for (const t of receipts()) {
           if (!active) return;
           const headers = headersFor(t);

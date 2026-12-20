@@ -173,7 +173,9 @@ export function Communications({
     }
     void load();
     const timer = setInterval(load, 15000);
+    window.addEventListener('triveni-record-updated',load);
     return () => {
+      window.removeEventListener('triveni-record-updated',load);
       live = false;
       clearInterval(timer);
     };

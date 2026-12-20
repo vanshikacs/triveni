@@ -1,5 +1,7 @@
 # TRIVENI stabilization report · 8 December 2026
 
+For the 20 December integrated build, see the [local acceptance report](PILOT_TESTS.md).
+
 **Hackathon acceptance passed using the production web build and local rules fallback.** The final run passed **23 backend test methods and five browser suites, with zero failures**. The live model, external responder communication and physical-device acceptance remain open. The Android device bridge reported zero attached targets. [Feature-by-feature results](FEATURE_AUDIT.md) · [Remaining blockers](KNOWN_LIMITATIONS.md)
 
 ## Verification record
