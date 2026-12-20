@@ -5,7 +5,7 @@ import { useStore } from './lib/store';
 import { useConfirm, useToast } from './components/ui';
 import { PortalShell, restrictedRoutes, stateOnly } from './components/PortalShell';
 import { InterfaceContext, words, type Locale, type Staff } from './lib/interface';
-import { pathFor, remember, request, type Ticket } from './lib/live';
+import { pathFor, remember, request, startNewIntake, type Ticket } from './lib/live';
 import { CitizenHome, Profile } from './screens/Citizen';
 import JuryCases, { type FeaturedCase } from './components/JuryCases';
 import { isSection } from './lib/vera';
@@ -60,7 +60,7 @@ function SignIn({route,enter,locale,workspace,presentationAvailable,scene}:{rout
     {workspace==='checking' ? <p role="status">{t('Connecting to the workspace…','कार्यक्षेत्र से जुड़ रहे हैं…')}</p>
       : workspace==='unavailable' ? <><p role="alert">{t('The workspace could not be reached.','कार्यक्षेत्र से संपर्क नहीं हो सका।')}</p><button className="primary-link" onClick={()=>location.reload()}>{t('Retry connection','फिर कोशिश करें')}</button></>
       : <form onSubmit={submit}>
-        <p>{offersPin?t('Use your staff token for this workspace, or enter your demo PIN to open the protected Lucknow roads queue.','इस कार्यक्षेत्र के लिए कर्मचारी टोकन दर्ज करें या सुरक्षित लखनऊ सड़क विभाग की कतार खोलने के लिए अपना डेमो पिन दर्ज करें।'):workspace==='presentation'&&!stateOnly.has(route)?t('Enter your presenter-issued PIN to open the Lucknow roads queue.','लखनऊ सड़क विभाग की कतार खोलने के लिए अपना प्रस्तुति पिन दर्ज करें।'):demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
+        <p>{offersPin?t('Use your staff token for this workspace, or enter your demo PIN to open the protected central grievance queue.','इस कार्यक्षेत्र के लिए कर्मचारी टोकन दर्ज करें या सुरक्षित केंद्रीय शिकायत कतार खोलने के लिए अपना डेमो पिन दर्ज करें।'):workspace==='presentation'&&!stateOnly.has(route)?t('Enter your presenter-issued PIN to open the central grievance queue.','केंद्रीय शिकायत कतार खोलने के लिए अपना प्रस्तुति पिन दर्ज करें।'):demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
         {offersPin&&<p><a href="/presentation/#desk">{t('Open protected officer PIN sign-in','सुरक्षित अधिकारी पिन प्रवेश खोलें')}</a></p>}
         {!demo&&<label>{offersPin||workspace==='presentation'&&!stateOnly.has(route)?t('Demo officer PIN or staff token','डेमो अधिकारी पिन या कर्मचारी टोकन'):t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>}
         <button className="primary-link" disabled={busy}>{busy?t('Verifying…','जाँच जारी…'):demo?t('Open demo staff dashboard','डेमो कर्मचारी डैशबोर्ड खोलें'):route==='command'?t('Open queue','कतार खोलें'):t('Open workspace','कार्यक्षेत्र खोलें')}</button>
@@ -81,10 +81,15 @@ export default function App(){
   function setLocale(v:Locale){localStorage.setItem('triveni-interface-language',v);setLanguage(v);}
   useEffect(()=>{document.documentElement.lang=locale;},[locale]);
   useEffect(()=>{document.documentElement.dataset.large=String(localStorage.getItem('triveni-large_text')==='true');document.documentElement.dataset.motion=String(localStorage.getItem('triveni-reduce_motion')==='true');document.documentElement.dataset.theme=localStorage.getItem('triveni-theme')||'light';},[]);
-  useEffect(()=>{const on=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
+  useEffect(()=>{const on=(event:HashChangeEvent)=>{
+    const route=readRoute();
+    if(route[0]==='report'&&!/^#\/?report(?:[/-]|$)/.test(new URL(event.oldURL).hash))startNewIntake();
+    setRoute(route);window.scrollTo(0,0);
+  };window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on);},[]);
   type Scenes={active:Ticket;multi:Ticket;historical_quarter:string;featured?:FeaturedCase[]};
   const [showcase,setShowcase]=useState<Scenes|null>(null),[exerciseError,setExerciseError]=useState('');
   const [juryAvailable,setJuryAvailable]=useState(false);
+  const [revision,setRevision]=useState('');
   const [presentationAvailable,setPresentationAvailable]=useState(false);
   const [workspace,setWorkspace]=useState<WorkspaceKind>('checking');
   const [enteringDesk,setEnteringDesk]=useState(false);
@@ -93,6 +98,7 @@ export default function App(){
       if(!active)return;
       setJuryAvailable(!!h.jury_available);
       setPresentationAvailable(!!h.presentation_available);
+      if(h.presentation_tenant)void request<{commit:string}>('/release',{}).then(r=>{if(active)setRevision(r.commit.slice(0,8));}).catch(()=>{});
       setWorkspace(h.presentation_tenant?'presentation':h.fictional_workspace?'demo':'staff');
       if(h.fictional_workspace)void request<Scenes&{token:string}>('/showcase/enter/citizen',{},{}).then(s=>{
         if(active){
@@ -168,8 +174,9 @@ export default function App(){
     </div></details></aside>}>
 
     {exerciseError&&<p role="alert">{exerciseError}</p>}
-    {presentationAvailable&&(seg==='home'||seg==='desk'||seg==='profile')&&<p className="citizen-page"><a className="primary-link" href={'/presentation/#'+seg}>{words(locale,'Open protected presentation workspace','सुरक्षित प्रस्तुति कार्यक्षेत्र खोलें')}</a></p>}
-    {workspace==='presentation'&&<p className="recording-banner">{words(locale,'UP RISE · Presentation workspace','UP RISE · प्रस्तुति कार्यक्षेत्र')}</p>}
+    {presentationAvailable&&(['home','desk','profile','report','community'].includes(seg))&&<p className="citizen-page"><a className="primary-link" href={'/presentation/#'+seg}>{words(locale,'Open protected presentation workspace','सुरक्षित प्रस्तुति कार्यक्षेत्र खोलें')}</a></p>}
+    {workspace==='presentation'&&<p className="recording-banner">{words(locale,'UP RISE · Presentation workspace','UP RISE · प्रस्तुति कार्यक्षेत्र')}{seg==='profile'&&revision&&<small> · {location.hostname} · {revision}</small>}
+      {staff?.role==='desk'&&<button type="button" className="quiet-btn" onClick={()=>{logout();location.hash='#desk';}}>{words(locale,'Switch to central intake with your demo PIN','डेमो पिन से केंद्रीय शिकायत कक्ष खोलें')}</button>}</p>}
     {featured.length>0&&(seg==='home'||(seg==='overview'&&staff)||((seg==='desk'&&staff||seg==='history')&&selectedScene))&&
       <JuryCases scenes={featured} selected={seg==='desk'||seg==='history'?param:undefined}
         busy={enteringDesk} openDesk={scene=>void openDesk(scene)} openReceipt={openReceipt}/>}

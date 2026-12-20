@@ -12,6 +12,20 @@ On 20 December 2026, Railway served PR #8's merge commit `e8e52c79d7b598b3ed36af
 | Presentation tenant | `/presentation/` returned 404 on PR #8. Its public sign-off requires the subsequent code, the private service variables and a successful tenant preflight. |
 | APK | Version 1.1, code 2, package `app.shecodes.triveni`. The signed DEX contains the production HTTPS origin. APK v2/v3 signatures verified. SHA-256 `0b23832c7a5464bda136e847b9badde558bc5256d06f8cfdcdffdb59f8193c69`. The native launcher opens the live website, including its new **Open protected presentation workspace** link once enabled. |
 
+## Android 1.2 and central intake
+
+The repository download is [TRIVENI-AI.apk](../TRIVENI-AI.apk), version 1.2 (code 3), SHA-256 `6f192b321bdabe307d7c2cdc502eab8550de4121d04de7fb1f91f862bda1a398`. It is signed with the same certificate as the earlier app. Install it as an update on each phone.
+
+Install the signed `release/TRIVENI-UP-RISE-1.2.apk` on both phones. **UP RISE presentation** is the default workspace. **Change workspace** lets a user intentionally switch to public citizen services. Open the protected workspace on all three devices. In Profile, confirm the presentation banner, host, build and signed-in citizen alias.
+
+Use `citizen_a` on one phone and `citizen_b` on the other. Their separate four-digit sign-in codes are in the presenter's private `%TEMP%\triveni-up-rise-presenter\citizen-demo-codes.json`. The service setting `TRIVENI_PRESENTATION_CITIZEN_CODES` contains that JSON map. The existing account, recovery process and strong passphrase remain valid. New protected accounts accept aliases of two or more characters and passphrases of four or more characters. Public accounts retain the existing 12-character minimum.
+
+A successful browser sign-in sets a workspace-scoped HttpOnly device cookie with a 30-day expiry. HTTPS deployments mark it Secure. Fresh tabs and browser restarts can recover the session and receipt wallet. Explicit sign-out or credential recovery revokes the session. The separate presenter gate can request another unlock after four hours. Use the gate credential at the browser prompt and the citizen's own PIN in the app.
+
+**Staff sign in** opens the central grievance desk with the presenter-issued officer PIN. The desk shows one entry per stored presentation receipt, including reports awaiting classification or department assignment. The original department credentials keep their own scopes. The central officer can acknowledge unassigned intake and request clarification. Community notices require the reporter's invitation, a recognized public-infrastructure category, an eligible locality and a matching subscriber. Sensitive reports stay private.
+
+Public guest reports remain accessible through their private receipts and authorized operational staff sessions. Use the protected workspace on both phones for a report intended for the demo officer.
+
 ## Activate the protected tenant
 
 The production tenant was activated on 20 December 2026. Its HTTPS preflight authenticated both citizens, the roads officer and the separate administrator. Schema 21, the citizen and staff event feeds and tenant Web Push configuration passed. Chrome opened the roads queue after the presenter gate and PIN sign-in. The steps below document provisioning and verification for operators. On the configured service, presenters can go directly to the [officer desk](https://triveni-production.up.railway.app/presentation/#desk).
@@ -19,7 +33,7 @@ The production tenant was activated on 20 December 2026. Its HTTPS preflight aut
 1. Deploy the reviewed protected-presentation revision to the existing Railway service. Retain its existing database path, persistent volume and replica count. No production migration, reset or volume initialization is needed for the PIN feature.
 2. Privately open `%TEMP%\triveni-up-rise-presenter\presentation-private.json` on the presenter laptop. Import its four keys into that Railway service's private variables. The file contains the independent gate credential, operator-selected PIN and dedicated account credentials. Use the private variables editor. Keep it out of Git, build arguments, screenshots and public issue text. A Windows CurrentUser encrypted backup is in `%LOCALAPPDATA%\TRIVENI\UP-RISE\presentation-tenant.dpapi`.
 3. Redeploy with the settings. The existing service mounts the same product at `/presentation/`. A loopback worker holds a separate persistent SQLite database under `<production-db-filename>.up-rise/community.sqlite3` on the volume. Both phones and the officer must stay under this prefix. Its citizen accounts start with no complaints. Its Web Push identity is generated on the volume and reused on restart. The existing production staff credential and existing jury-workspace behavior are independent.
-4. Run the two preflights below. Set `$commit` to the actual release or merge SHA deployed on Railway. The protected preflight must authenticate the two citizens, the PIN officer and administrator, validate the media schema and foreground cursors, and report configured browser push.
+4. Run the two preflights below. Set `$commit` to the actual release or merge SHA deployed on Railway. The protected preflight must authenticate the two citizens, the central PIN officer and administrator, validate the media schema and foreground cursors, and report configured browser push.
 
 ```powershell
 $root = Join-Path $env:TEMP 'triveni-up-rise-presenter'
@@ -28,15 +42,15 @@ $site = 'https://triveni-production.up.railway.app'
 .\.venv\Scripts\python.exe -m scripts.community_preflight --workspace $root --origin "$site/presentation" --presentation --commit $commit
 ```
 
-The four-hour presenter gate is the username **presenter** and the strong access token from the private file. The officer PIN works only behind that gate, only as a Lucknow roads officer, and only on the tenant login endpoint. It issues a normal one-hour staff session. The PIN cannot authorize an API request directly. Login requests are rate limited. The application rechecks role, department, geography and private receipt permissions. A separate administrator credential is required for the data overview.
+The four-hour presenter gate is the username **presenter** and the strong access token from the private file. The officer PIN works only behind that gate, only as the presentation central intake officer, and only on the tenant login endpoint. It issues a normal one-hour staff session. The PIN cannot authorize an API request directly. Login requests are rate limited. The application rechecks role, department, geography and private receipt permissions. A separate administrator credential is required for the data overview.
 
-At the public **Staff sign in** form, a five-digit demo PIN opens the protected roads queue when the tenant is enabled. First-time browsers prompt for the presenter gate. **Open protected officer PIN sign-in** opens the tenant directly if a browser suppresses the prompt. The PIN is sent to the tenant login endpoint and only the issued session is stored in the presentation workspace.
+At the public **Staff sign in** form, a five-digit demo PIN opens the protected central grievance queue when the tenant is enabled. First-time browsers prompt for the presenter gate. **Open protected officer PIN sign-in** opens the tenant directly if a browser suppresses the prompt. The PIN is sent to the tenant login endpoint and only the issued session is stored in the presentation workspace.
 
 ## On the two phones and laptop
 
 | Device | Procedure and evidence to record |
 |---|---|
-| Both phones | Install the verified APK. Open the production origin, then **Open protected presentation workspace**. Confirm the **UP RISE · Presentation workspace** banner. Unlock with the presenter credential once per browser. Obtain each device's own account password privately from `presenter-accounts.json`. |
+| Both phones | Install the signed v1.2 APK. Open the production origin, then **Open protected presentation workspace**. Confirm the **UP RISE · Presentation workspace** banner. Unlock with the presenter credential once per browser. Obtain each phone's private four-digit code from `citizen-demo-codes.json`. |
 | Phone B | Open `/presentation/#profile`, sign in as `citizen_b`, open **Local civic activity**, confirm Lucknow and enable device notifications. Grant Android and browser notification permission. Background and lock B before A submits. |
 | Phone A | Sign in independently as `citizen_a`. Enable device notifications. Open `/presentation/#report/photo`, grant camera permission, photograph a new public road issue in the officer's scope, confirm its actual location and describe the visible damage. Enable **Invite local observations** and submit once. Record the TC receipt and displayed assessment source. |
 | Phone B | Record the lock-screen arrival time. Tap the OS notification and record the LI reference. Submit a corroboration, disagreement or additional information. An officer must clear a photo for community sharing. Until then, B sees the safe issue description and may contribute or wait for clearance. |

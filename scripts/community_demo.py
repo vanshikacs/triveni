@@ -35,6 +35,7 @@ def run(args):
     model_key=os.getenv("TRIVENI_PRESENTATION_MODEL_KEY")
     model_name=os.getenv("TRIVENI_PRESENTATION_MODEL") or "gpt-4o-mini"
     presenter_accounts=os.getenv("TRIVENI_PRESENTATION_ACCOUNTS")
+    citizen_codes=json.loads(os.getenv("TRIVENI_PRESENTATION_CITIZEN_CODES") or "{}")
     if hosted:
         args.offline_model=os.getenv("TRIVENI_PRESENTATION_LOCAL_MODEL")
         args.offline_config=os.getenv("TRIVENI_PRESENTATION_LOCAL_CONFIG")
@@ -58,6 +59,14 @@ def run(args):
             with accounts.open("x",encoding="utf8") as f:
                 json.dump({k:secrets.token_urlsafe(32) for k in ("citizen_a","citizen_b","roads_officer","administrator")},f,indent=2)
         creds=json.loads(accounts.read_text(encoding="utf8"))
+        if hosted:
+            central_file=root/"central-intake.json"
+            save_new(central_file,{"token":secrets.token_urlsafe(40)})
+            central=json.loads(central_file.read_text(encoding="utf8"))["token"]
+            os.environ.update(TRIVENI_OFFICER_TOKEN=central,TRIVENI_CENTRAL_INTAKE="1")
+            if citizen_codes and (set(citizen_codes)!={"citizen_a","citizen_b"} or
+                    not all(isinstance(c,str) and 4<=len(c)<=12 for c in citizen_codes.values()) or len(set(citizen_codes.values())|{pin})!=3):
+                raise SystemExit("Configure distinct presentation citizen codes.")
         if getattr(args,"release",False):
             variables=json.loads((root/"railway-private.json").read_text(encoding="utf8"))
             for name in ("TRIVENI_WEB_PUSH_ENABLED","TRIVENI_VAPID_PUBLIC_KEY","TRIVENI_VAPID_PRIVATE_KEY","TRIVENI_VAPID_SUBJECT"):
@@ -89,7 +98,8 @@ def run(args):
         print("Synthetic locality: Lucknow Municipal Corporation. Open /#report/photo, /#community and /#desk.",flush=True)
         if hosted:
             from server.main import app
-            app.state.presentation=SimpleNamespace(gateway=gateway,pin=pin,officer=creds["roads_officer"])
+            app.state.presentation=SimpleNamespace(gateway=gateway,pin=pin,officer=central,
+                citizen_codes={alias:(code,creds[alias]) for alias,code in citizen_codes.items()})
             config=uvicorn.Config(app,host=args.host,port=0,access_log=False)
             from server.worker_listener import run as serve_worker
             with config.bind_socket() as sock:

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.shecodes.triveni" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.shecodes.triveni" android:versionCode="3" android:versionName="1.2">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
   <application android:label="TRIVENI AI" android:icon="@drawable/triveni" android:theme="@style/TriveniTheme" android:allowBackup="false" android:usesCleartextTraffic="false">
     <activity android:name=".MainActivity" android:exported="true">

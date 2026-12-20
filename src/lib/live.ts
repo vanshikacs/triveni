@@ -1,4 +1,4 @@
-import { workspaceSession, mountPath } from './workspace';
+import { workspaceSession, mountPath, rememberedDeviceKey } from './workspace';
 import { useEffect, useRef, useState } from 'react';
 
 export interface Decision {
@@ -28,7 +28,8 @@ export async function request<T>(path: string, headers: Record<string,string>, b
       if(response.status===403&&path.startsWith('/live/staff'))window.dispatchEvent(new Event('triveni-staff-expired'));
       const citizenSession=workspaceSession.getItem('triveni-citizen-session');
       if(response.status===403 && citizenSession && headers.Authorization==='Bearer '+citizenSession &&
-          (path.startsWith('/citizen/')||path.startsWith('/live/citizen')||path==='/cases'||path==='/cases/with-media')){
+          data.detail==='Sign in again to manage your profile.'){
+        localStorage.removeItem(rememberedDeviceKey);
         workspaceSession.removeItem('triveni-citizen-session');
         workspaceSession.setItem('triveni-account-expired','1');
         restoreWallet([]);
@@ -47,6 +48,28 @@ export async function request<T>(path: string, headers: Record<string,string>, b
 
 export type Ticket = { request_id: string; token: string; account?: boolean };
 export const citizenToken=()=>workspaceSession.getItem('triveni-citizen-session')||'';
+export async function resumeCitizen(){
+  const device=localStorage.getItem(rememberedDeviceKey);
+  if(!device||!navigator.onLine)return;
+  try{
+    const result=await request<{token:string;alias:string;receipts:Ticket[]}>('/citizen/resume',{}, {});
+    if(localStorage.getItem(rememberedDeviceKey)!==device)return;
+    workspaceSession.setItem('triveni-citizen-session',result.token);
+    workspaceSession.setItem('triveni-citizen-alias',result.alias);
+    workspaceSession.removeItem('triveni-account-expired');
+    restoreWallet(result.receipts);
+    window.dispatchEvent(new Event('triveni-account'));
+  }catch(error){
+    if(localStorage.getItem(rememberedDeviceKey)!==device)return;
+    if(error instanceof Error && error.message==='Sign in again to manage your profile.'){
+      localStorage.removeItem(rememberedDeviceKey);
+      workspaceSession.removeItem('triveni-citizen-session');
+      workspaceSession.setItem('triveni-account-expired','1');
+      restoreWallet([]);
+      window.dispatchEvent(new Event('triveni-account'));
+    }
+  }
+}
 export function useRecordRefresh(refresh:React.Dispatch<React.SetStateAction<number>>){
   useEffect(()=>{const change=()=>refresh(n=>n+1);window.addEventListener('triveni-record-updated',change);
     return()=>window.removeEventListener('triveni-record-updated',change);},[refresh]);
@@ -158,6 +181,10 @@ export function useReceipt(enabled: boolean) {
   }
   return {record, busy, error, ticket,progress,
     submit: (body:IntakeSubmission, previewTicket?:Ticket, media?:()=>Promise<IntakeMedia>) => run(async () => {
+      if(localStorage.getItem(rememberedDeviceKey)&&!citizenToken()){
+        await resumeCitizen();
+        if(!citizenToken())throw new Error('Reconnect to restore your account before sending this report.');
+      }
       if(workspaceSession.getItem('triveni-account-expired'))throw new Error('Your session expired. Open My Profile to sign in or continue as a guest, then retry.');
       const attachments=media ? await media() : {};
       const t = ticket ?? previewTicket ?? {request_id:crypto.randomUUID(), token:crypto.randomUUID()+crypto.randomUUID()};

@@ -1,4 +1,5 @@
-import { hostedJury } from './lib/workspace';
+import { hostedJury, rememberedDeviceKey, workspaceSession } from './lib/workspace';
+import { resumeCitizen, restoreWallet } from './lib/live';
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
@@ -18,7 +19,16 @@ if(!hostedJury && import.meta.env.PROD && 'serviceWorker' in navigator){
   window.addEventListener('load',()=>{void navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});});
 }
 
-createRoot(document.getElementById('root')!).render(
+window.addEventListener('online',()=>{void resumeCitizen();});
+window.addEventListener('storage',event=>{
+  if(event.key!==rememberedDeviceKey)return;
+  workspaceSession.removeItem('triveni-citizen-session');
+  workspaceSession.removeItem('triveni-current-receipt-v2');
+  workspaceSession.removeItem('triveni-case-wallet-v1');
+  restoreWallet([]);
+  window.location.reload();
+});
+void resumeCitizen().finally(()=>createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Recovery><ToastProvider>
       <StoreProvider>
@@ -26,4 +36,4 @@ createRoot(document.getElementById('root')!).render(
       </StoreProvider>
     </ToastProvider></Recovery>
   </StrictMode>,
-);
+));

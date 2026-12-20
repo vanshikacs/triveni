@@ -1,11 +1,11 @@
-import { workspaceSession } from '../lib/workspace';
+import { presentation, workspaceSession } from '../lib/workspace';
 import StatusAudio from '../components/StatusAudio';
 import {departmentName} from '../lib/vera';
 import { ReceiptAssessment } from './CaseAssessment';
 import WhatsAppUpdates from '../components/WhatsAppUpdates';
 import { useEffect, useRef, useState } from 'react';
 import { AudioCapture, speak } from './JanVaani';
-import { Check, ChevronRight, ImagePlus, Loader2, MapPin, Mic, Square, Trash2, Waves } from 'lucide-react';
+import { Camera, Check, ChevronRight, ImagePlus, Loader2, MapPin, Mic, Square, Trash2, Waves } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { SAMPLE_COMPLAINTS, CATEGORY_LABEL, placeById } from '../lib/seed';
 import { REVIEW_THRESHOLD } from '../lib/pipeline';
@@ -93,7 +93,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
   const attempt=useRef<{key:string;ticket:Ticket}|null>(null);
   const signature=JSON.stringify([text.trim(),location.trim(),locationId,mode==='emergency',reportLanguage,answers]);
   const reviewed=review?.key===signature?review:null;
-  const locationVisible=walkthrough||showLocation||!!text.trim();
+  const locationVisible=walkthrough||showLocation||!!attachment||!!text.trim();
   const cache=useRef(new Map<string,{result:Preview;ticket:Ticket}>());
   async function assessDraft(content=text,area=locationId,landmark=location,notes=answers,language=reportLanguage){
     if(!content.trim())return;
@@ -189,6 +189,10 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
   }
 
   function register(ticket?:Ticket){
+    if(shareLocal&&!locationId){
+      setShowLocation(true);setPreviewError('Choose the administrative area to notify its subscribers.');
+      document.getElementById('lgd-location')?.focus();return;
+    }
     return live.submit({text:text.trim()||(attachment?'Photograph submitted for infrastructure review.':''),location:location.trim(),location_id:locationId||null,share_local_issue:shareLocal,
       emergency:mode==='emergency',answers,preferred_language:reportLanguage,
       source:{method:recording?'recording':channel==='voice'?voiceMethod:'text',original_transcript:transcript||null,
@@ -238,13 +242,19 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
     }
     setAttachment(file||null);setCaptureName(file?.name||'');
   };
-  const photoOptions=<div id="photo-options" tabIndex={-1} className="capture-box"><label className="block mt-3">Attach a photo · JPEG or PNG up to 12 MiB
-                <input key={live.ticket?.request_id || 'new'} className="field" type="file" accept="image/jpeg,image/png" onChange={e=>{
-                  choosePhoto(e.target.files?.[0]);
-                }}/><small>Describe the photo in your report for staff review.</small></label>
-                <label className="camera-trigger"><ImagePlus size={18}/> {lang==='hi'?'कैमरा खोलें':'Use camera'}<input className="sr-only" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>choosePhoto(e.target.files?.[0])}/></label>
-                {attachment&&<img ref={previewImage} className="max-h-48 rounded" alt="Selected complaint photo"/>}
-                <small role="status">{captureName||'If camera access is denied, choose a saved photo or continue with text.'}</small>
+  const photoOptions=<div id="photo-options" tabIndex={-1} className="capture-box mobile-photo-intake">
+                <label className="camera-action"><Camera aria-hidden/><strong>{lang==='hi'?'फ़ोटो लें':'Take a photograph'}</strong>
+                  <span>{lang==='hi'?'कैमरा खोलें':'Open camera'}</span>
+                  <input className="sr-only" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{choosePhoto(e.target.files?.[0]);e.target.value='';}}/></label>
+                <div className="intake-actions"><label><ImagePlus aria-hidden/>{attachment?(lang==='hi'?'फ़ोटो बदलें':'Replace photo'):(lang==='hi'?'फ़ोटो अपलोड करें':'Upload photo')}
+                  <input className="sr-only" aria-label="Upload photo" type="file" accept="image/jpeg,image/png" onChange={e=>{choosePhoto(e.target.files?.[0]);e.target.value='';}}/></label>
+                  <button id="voice-report" type="button" aria-pressed={listening} onClick={dictate}><Mic aria-hidden/>{listening?'Stop dictation':lang==='hi'?'बोलकर शिकायत लिखें':'Speak to TRIVENI'}</button>
+                  <button type="button" onClick={()=>document.getElementById('complaint')?.focus()}>{lang==='hi'?'समस्या लिखें':'Describe the issue'}</button></div>
+                {voiceStatus&&<p role="status">{voiceStatus}</p>}
+                {presentation&&!workspaceSession.getItem('triveni-citizen-session')&&<p><a className="review-link" href="#profile">Sign in to your presentation citizen account to submit and get updates</a></p>}
+                {attachment&&<><img ref={previewImage} className="max-h-48 rounded" alt="Selected complaint photo"/>
+                  <button type="button" className="quiet-btn" onClick={()=>choosePhoto()}>Remove photo</button></>}
+                {captureName&&<small role="status">{captureName}</small>}
                 {!!workspaceSession.getItem('triveni-citizen-session')&&mode!=='emergency'&&<label className="local-consent"><input type="checkbox" checked={shareLocal} onChange={e=>setShareLocal(e.target.checked)}/>{lang==='hi'?'पड़ोसियों से इस सार्वजनिक समस्या पर जानकारी माँगें':'Invite local observations about this public infrastructure issue'}</label>}
                 {shareLocal&&<small>{lang==='hi'?'केवल क्षेत्र और श्रेणी साझा होगी। फ़ोटो की पहले अधिकारी समीक्षा करेंगे।':'Neighbors see the general locality and category. An officer must review the photo before sharing it.'}</small>}
                 {attachment&&!live.record&&<button type="button" disabled={live.busy||checking} className="primary-link" onClick={()=>void register(reviewed?.ticket)}>{lang==='hi'?'फ़ोटो सहित अभी दर्ज करें':'Submit photo report now'}</button>}
@@ -267,15 +277,13 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
           </div>}
         </div>
 
-        {!walkthrough&&!live.record&&<ol className="intake-steps" aria-label="Reporting steps">{(lang==='hi'?['अपनी समस्या बताएं','स्थान की पुष्टि','आकलन देखें','दर्ज करें और स्थिति देखें']:['Tell us your problem','Confirm the location','Review the assessment','Register and track']).map((title,i)=><li key={title} aria-current={(reviewed?2:text.trim()?1:0)===i?'step':undefined}>{i+1}. {title}</li>)}</ol>}
+        {!walkthrough&&!live.record&&<fieldset className="mt-3" disabled={live.busy}>{photoOptions}</fieldset>}
         <fieldset disabled={checking||phase !== 'form' || (!walkthrough && (live.busy || !!live.record))} className="mt-7 space-y-5">
           {!walkthrough&&mode==='emergency'&&<div className="service-card emergency-card"><strong>Emergency report · आपात रिपोर्ट</strong><a href="tel:112">Immediate danger? Call 112</a><p>An officer will review the report. TRIVENI cannot confirm emergency assistance.</p></div>}
-          {!walkthrough&&!live.record&&<div className="intake-languages"><label>{lang==='hi'?'शिकायत की भाषा':'Report language'}<select className="field" value={reportLanguage} onChange={e=>setReportLanguage(e.target.value as ReportLanguage)}>{Object.entries(languageOptions).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-          <details><summary>Try in your language · अपनी भाषा में आज़माएँ</summary><p>Fictional water report and village. Preview it with the shared assessment engine.</p><div className="context-tabs">{Object.entries(languageOptions).map(([id,name])=><button type="button" key={id} onClick={()=>trySample(id as ReportLanguage)}>{name}</button>)}</div><div className="context-tabs"><button type="button" onClick={()=>trySample('hi','हमारे मोहल्ले में पानी की पाइपलाइन टूट गई है।')}>हिन्दी · पाइपलाइन</button><button type="button" onClick={()=>trySample('hinglish','Hamare area mein streetlight aur road dono kharab hain.')}>Hinglish · two issues</button></div></details>
-          {sample&&<button type="button" className="quiet-btn" onClick={()=>{setSample(false);setReview(null);setText('');setLocation('');setLocationId('');}}>Exit example</button>}<small>Previews are private and available for 24 hours. Regional speech recognition depends on your device and provider. Check the editable transcript.</small> <a href="#janvaani">Telephone and WhatsApp assistance</a></div>}
+
           {!walkthrough&&mode?.startsWith('service-')&&<p className="service-card">Reporting a {mode.slice(8).replaceAll('_',' ')} service issue. Describe what happened and give the incident location.</p>}
-          {!walkthrough&&mode==='photo'&&photoOptions}
-          {!walkthrough&&<div className="voice-box"><Button id="voice-report" type="button" variant="primary" aria-pressed={listening} onClick={dictate}>{listening?<Square size={21}/>:<Mic size={22}/>} {listening?'Stop dictation':lang==='hi'?'बोलकर शिकायत लिखें':'Speak to TRIVENI'}</Button><p role="status">{voiceStatus||(lang==='hi'?'बोलें या अपनी समस्या नीचे लिखें।':'Speak or type your report below.')}</p></div>}
+
+
           <div>
             <div className="flex items-center justify-between mb-2">
               <label htmlFor="complaint" lang={lang} className="text-[14px] font-medium">{t.complaint}</label>
@@ -313,6 +321,10 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
             </div>}
           </div>
 
+          {!walkthrough&&!live.record&&<div className="intake-languages"><label>{lang==='hi'?'शिकायत की भाषा':'Report language'}<select className="field" value={reportLanguage} onChange={e=>setReportLanguage(e.target.value as ReportLanguage)}>{Object.entries(languageOptions).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+          <details><summary>Try in your language · अपनी भाषा में आज़माएँ</summary><p>Fictional water report and village. Preview it with the shared assessment engine.</p><div className="context-tabs">{Object.entries(languageOptions).map(([id,name])=><button type="button" key={id} onClick={()=>trySample(id as ReportLanguage)}>{name}</button>)}</div><div className="context-tabs"><button type="button" onClick={()=>trySample('hi','हमारे मोहल्ले में पानी की पाइपलाइन टूट गई है।')}>हिन्दी · पाइपलाइन</button><button type="button" onClick={()=>trySample('hinglish','Hamare area mein streetlight aur road dono kharab hain.')}>Hinglish · two issues</button></div></details>
+          {sample&&<button type="button" className="quiet-btn" onClick={()=>{setSample(false);setReview(null);setText('');setLocation('');setLocationId('');}}>Exit example</button>}<small>Previews are private and available for 24 hours. Regional speech recognition depends on your device and provider. Check the editable transcript.</small> <a href="#janvaani">Telephone and WhatsApp assistance</a></div>}
+        {!walkthrough&&!live.record&&<ol className="intake-steps" aria-label="Reporting steps">{(lang==='hi'?['अपनी समस्या बताएं','स्थान की पुष्टि','आकलन देखें','दर्ज करें और स्थिति देखें']:['Tell us your problem','Confirm the location','Review the assessment','Register and track']).map((title,i)=><li key={title} aria-current={(reviewed?2:text.trim()?1:0)===i?'step':undefined}>{i+1}. {title}</li>)}</ol>}
           {!walkthrough&&(locationVisible?<h2 className="intake-section-label">{lang==='hi'?'घटना का स्थान':'Confirm the incident location'}</h2>:<button type="button" aria-expanded={false} aria-controls="intake-location" className="quiet-btn" onClick={()=>setShowLocation(true)}>{lang==='hi'?'पहले स्थान दर्ज करें':'Enter the location first'}</button>)}
           <div id="intake-location" hidden={!locationVisible} className={locationVisible?'grid sm:grid-cols-2 gap-4':'hidden'}>
             <div>
@@ -330,7 +342,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
                   setDevicePosition(coord);setGpsStatus('Device position found. Confirm only if the incident is here.');
                 },()=>setGpsStatus('Location unavailable. Enter your address or landmark.'),{timeout:8000});
               }}>Use my GPS location</Button><p aria-live="polite">{gpsStatus}</p>{devicePosition&&<Button type="button" size="sm" onClick={()=>{applyPin(devicePosition,'device_confirmed');setDevicePosition('');}}>Use device position as incident site</Button>}<IncidentPin onApply={applyPin}/></>}
-              {!walkthrough&&mode!=='photo'&&photoOptions}
+
               {walkthrough && <p className="mt-1.5 text-[12px] text-faint">Demo places are fictional villages in real districts.</p>}
             </div>
             {walkthrough ? <div>
@@ -417,7 +429,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
         {live.ticket && <div className="flex flex-wrap gap-2">
           <Button disabled={live.busy} onClick={live.refresh}>Refresh receipt</Button>
           {live.record && ['received','processing','fallback_review'].includes(live.record.stage) && <Button disabled={live.busy} onClick={live.retry}>Retry analysis</Button>}
-          {live.record && <Button disabled={live.busy} onClick={() => {live.clear();cache.current.clear();setChannel('text');setRecording(null);setTranscript('');setPinSource('');setDevicePosition('');setReview(null);setAnswers([]);setAnswer('');setPreviewError('');attempt.current=null;setText('');setLocation('');setLocationId('');setShowLocation(false);setAttachment(null);setCaptureName('');setGpsStatus('');}}>New report</Button>}
+          {live.record && <Button disabled={live.busy} onClick={() => {live.clear();setShareLocal(false);cache.current.clear();setChannel('text');setRecording(null);setTranscript('');setPinSource('');setDevicePosition('');setReview(null);setAnswers([]);setAnswer('');setPreviewError('');attempt.current=null;setText('');setLocation('');setLocationId('');setShowLocation(false);setAttachment(null);setCaptureName('');setGpsStatus('');}}>New report</Button>}
         </div>}
       </aside> : <aside className="lg:col-span-5" aria-live="polite">
         <div className="panel p-5 sm:p-6 lg:sticky lg:top-24">

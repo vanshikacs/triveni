@@ -57,6 +57,6 @@ function SignerDigest([string]$file) {
 if ((SignerDigest $reference) -ne (SignerDigest $stagedApk)){ throw 'Signing certificate differs from the existing app.' }
 $outDir=Join-Path $Project 'release'
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-$outFile=Join-Path $outDir 'TRIVENI-UP-RISE-1.1.apk'
+$outFile=Join-Path $outDir 'TRIVENI-UP-RISE-1.2.apk'
 Copy-Item -LiteralPath $stagedApk -Destination $outFile
 Get-FileHash -Algorithm SHA256 -LiteralPath $outFile

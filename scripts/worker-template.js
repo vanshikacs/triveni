@@ -40,6 +40,8 @@ self.addEventListener('fetch',event=>{
   const req=event.request,url=new URL(req.url);
   if(req.method!=='GET'||url.origin!==self.location.origin||req.headers.has('Authorization')||req.headers.has('X-Case-Token')||url.search)return;
   if(req.mode==='navigate'&&(url.pathname===new URL(root).pathname||url.pathname===new URL('index.html',root).pathname)){
+    // Native navigation can display the presenter challenge after a mobile browser restart.
+    if(new URL(root).pathname==='/presentation/' && self.navigator.onLine!==false)return;
     event.respondWith((async()=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
       try{

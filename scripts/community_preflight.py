@@ -40,20 +40,24 @@ def check(workspace,origin,expected_commit=None,presentation=False):
         health=get("health")
         if presentation and not health.get("presentation_tenant"):raise ValueError("The selected API is not the protected presentation tenant.")
         release=get("release")
-        if release["version"]!="up-rise-1.1" or (expected_commit and release["commit"]!=expected_commit):
+        if release["version"]!="up-rise-1.2" or (expected_commit and release["commit"]!=expected_commit):
             raise ValueError("Unexpected release revision.")
         entry=client.get(origin.rstrip("/")+"/")
         entry.raise_for_status()
         if hashlib.sha256(entry.content).hexdigest()!=release["frontend_sha256"]:
             raise ValueError("Frontend build differs from the API's release.")
+        codes_file=workspace/"citizen-demo-codes.json"
+        citizen_secrets=json.loads(codes_file.read_text(encoding="utf8")) if presentation and codes_file.exists() else creds
         for name in ("citizen_a","citizen_b"):
-            h=login("citizen",{"alias":name,"password":creds[name]})
+            h=login("citizen",{"alias":name,"password":citizen_secrets[name]})
             prefs=get("citizen/local",h)["preferences"]
             if not prefs or not prefs["enabled"] or prefs["locality"]!=AREA:raise ValueError(name+" needs the Lucknow demo subscription.")
             if not get("live/citizen?wait=0",h)["cursor"]:
                 raise ValueError("Citizen live cursor is unavailable.")
         h=login("staff",{},{"Authorization":"Bearer "+(settings["TRIVENI_PRESENTATION_PIN"] if presentation else creds["roads_officer"])})
-        if get("officer/session",h)["department"]!="TRV-roads":raise ValueError("Roads officer scope mismatch.")
+        officer=get("officer/session",h)
+        if presentation and officer["profile"]!="central_grievance_officer":raise ValueError("Central intake access unavailable.")
+        if not presentation and officer["department"]!="TRV-roads":raise ValueError("Roads officer scope mismatch.")
         if not get("live/staff?wait=0",h)["cursor"]:
             raise ValueError("Officer live cursor is unavailable.")
         admin=login("staff",{},{"Authorization":"Bearer "+creds["administrator"]})

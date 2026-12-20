@@ -6,7 +6,7 @@ import hmac
 import secrets
 import time
 from fastapi.responses import Response
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import Field, SecretStr
 from .cases import audit, connection, digest, owner, row_for
 from .operations import Form, clean_photo
@@ -14,8 +14,24 @@ from .operations import Form, clean_photo
 router=APIRouter(prefix="/api/citizen")
 
 class Credentials(Form):
-    alias:str=Field(pattern=r"^[A-Za-z0-9_-]{3,40}$")
-    password:SecretStr=Field(min_length=12,max_length=128)
+    alias:str=Field(pattern=r"^[A-Za-z0-9_-]{2,40}$")
+    password:SecretStr=Field(min_length=4,max_length=128)
+
+class Login(Credentials):
+    remember_device:bool=False
+
+def validate_credentials(body,request):
+    tenant=getattr(request.app.state,"presentation",None) if request else None
+    if not tenant and (len(body.alias)<3 or len(body.password.get_secret_value())<12):
+        raise HTTPException(422,"Use an alias of at least 3 characters and a passphrase of at least 12 characters.")
+    return tenant
+
+DEVICE_COOKIE="triveni_citizen_device"
+DEVICE_LIFETIME=30*24*3600
+
+def cookie_path(request):
+    if getattr(request.app.state,"presentation",None):return "/presentation/api/citizen"
+    return "/api/citizen"
 
 def derived(password,salt):
     return hashlib.scrypt(password.encode(),salt=salt,n=2**15,r=8,p=1,dklen=64,maxmem=64*1024*1024)
@@ -26,7 +42,8 @@ def issue_recovery(db, alias):
     return code
 
 @router.post("/register")
-def register(body:Credentials):
+def register(body:Credentials,request:Request=None):
+    validate_credentials(body,request)
     alias=body.alias.lower()
     salt=secrets.token_bytes(16)
     verification=derived(body.password.get_secret_value(),salt)[:32]
@@ -39,7 +56,8 @@ class Recovery(Credentials):
     recovery_code: SecretStr = Field(min_length=32, max_length=128)
 
 @router.post("/recover")
-def recover(body: Recovery):
+def recover(body: Recovery,request:Request=None):
+    validate_credentials(body,request)
     alias = body.alias.lower()
     salt = secrets.token_bytes(16)
     verification = derived(body.password.get_secret_value(), salt)[:32]
@@ -75,11 +93,16 @@ def sync_receipts(authorization: str = Header(default="")):
         return {"receipts":account_receipts(db, alias, authorization[7:])}
 
 @router.post("/login")
-def login(body:Credentials):
+def login(body:Login,request:Request=None,response:Response=None):
+    tenant=validate_credentials(body,request)
     alias=body.alias.lower()
     with connection() as db:
         account=db.execute("SELECT * FROM citizen_accounts WHERE alias=?",(alias,)).fetchone()
-    key=derived(body.password.get_secret_value(),account["salt"] if account else bytes(16))
+    password=body.password.get_secret_value()
+    shortcut=getattr(tenant,"citizen_codes",{}).get(alias)
+    if shortcut and hmac.compare_digest(password.encode(),shortcut[0].encode()):
+        password=shortcut[1]
+    key=derived(password,account["salt"] if account else bytes(16))
     if not account or not hmac.compare_digest(key[:32],account["verification"]):
         raise HTTPException(403,"Invalid account credentials.")
     token=secrets.token_urlsafe(32)
@@ -87,9 +110,23 @@ def login(body:Credentials):
         if not db.execute("SELECT 1 FROM citizen_accounts WHERE alias=? AND verification=?", (alias,key[:32])).fetchone():
             raise HTTPException(403,"Account credentials changed. Sign in again.")
         db.execute("DELETE FROM citizen_sessions WHERE expires<=?",(time.time(),))
-        db.execute("INSERT INTO citizen_sessions VALUES(?,?,?)",(digest(token),alias,time.time()+3600))
+        persistent=bool(request and response is not None and getattr(body,"remember_device",False))
+        db.execute("INSERT INTO citizen_sessions VALUES(?,?,?)",(digest(token),alias,time.time()+(DEVICE_LIFETIME if persistent else 3600)))
+        if persistent:
+            previous=request.cookies.get(DEVICE_COOKIE)
+            if previous:db.execute("DELETE FROM citizen_sessions WHERE hash=?",(digest(previous),))
+            response.set_cookie(DEVICE_COOKIE,token,path=cookie_path(request),max_age=DEVICE_LIFETIME,httponly=True,
+                                secure=request.url.hostname not in {"localhost","127.0.0.1","testserver"} or bool(request.headers.get("x-triveni-https")),samesite="strict")
         db.execute("UPDATE citizen_wallet SET recovery_hash=NULL WHERE alias=? AND recovery_hash IS NOT NULL",(alias,))
-        return {"token":token,"receipts":account_receipts(db,alias,token)}
+        return {"token":token,"alias":alias,"receipts":account_receipts(db,alias,token)}
+
+@router.post("/resume")
+def resume(request:Request,response:Response):
+    token=request.cookies.get(DEVICE_COOKIE,"")
+    response.headers["Cache-Control"]="private, no-store"
+    with connection(True) as db:
+        alias=citizen_alias(db,"Bearer "+token)
+        return {"token":token,"alias":alias,"receipts":account_receipts(db,alias,token)}
 
 def link_receipt(db, cid, alias):
     parent=db.execute("SELECT parent FROM child_tickets WHERE child=?",(cid,)).fetchone()
@@ -110,9 +147,11 @@ def connect(cid:str,authorization:str=Header(default=""),x_case_token:str=Header
     return {"linked":True}
 
 @router.post("/logout")
-def logout(authorization:str=Header(default="")):
+def logout(authorization:str=Header(default=""),request:Request=None,response:Response=None):
     with connection(True) as db:
         db.execute("DELETE FROM citizen_sessions WHERE hash=?",(digest(authorization.removeprefix("Bearer ")),))
+    if request and response is not None:
+        response.delete_cookie(DEVICE_COOKIE,path=cookie_path(request),httponly=True,samesite="strict")
     return {"signed_out":True}
 
 class Preferences(Form):

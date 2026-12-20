@@ -35,10 +35,11 @@ def district(location):
     return None
 
 
-def inbox(db,actor,case_rows=None,work_by_id=None):
+def inbox(db,actor,case_rows=None,work_by_id=None,*,individual=False):
     groups={}
     if case_rows is None:
-        case_rows=db.execute("""SELECT * FROM triage_cases WHERE id NOT IN (SELECT parent FROM active_child_tickets)
+        case_rows=db.execute("SELECT * FROM triage_cases ORDER BY received,id" if individual else
+            """SELECT * FROM triage_cases WHERE id NOT IN (SELECT parent FROM active_child_tickets)
             AND id NOT IN (SELECT child FROM withdrawn_tickets) ORDER BY received,id""")
     for row in case_rows:
         if not allowed(actor,row):
@@ -46,16 +47,17 @@ def inbox(db,actor,case_rows=None,work_by_id=None):
         d=json.loads(row["current"] or "{}")
         iid=row["incident_id"]
         place=row["location_id"]
-        if iid not in groups:
+        key=row["id"] if individual else iid
+        if key not in groups:
             desk=d.get("suggested_department")
             hours=DESKS.get(desk,{}).get("demo_first_review_hours")
             w=work(db,iid,work_by_id)
             due=row["received"]+hours*3600 if hours is not None else None
-            groups[iid]=dict(**w,department=desk,category=d.get("category"),priority=d.get("urgency") or "unknown",
+            groups[key]=dict(**w,department=desk,category=d.get("category"),priority=d.get("urgency") or "unknown",
                location_id=place,district=district(place),area=locations().get(place,{}).get("name"),
                received=row["received"],review_due=due,overdue=bool(due and (w["first_review"] or time.time())>due),
                cases=[],summary=d.get("summary") or row["text"][:180],fallback=(json.loads(row["run_info"] or "{}")).get("fallback"))
-        g=groups[iid]
+        g=groups[key]
         g["cases"].append(row["id"])
         if row["safety"]!="[]":
             g["priority"]="P1"
@@ -68,7 +70,7 @@ def inbox(db,actor,case_rows=None,work_by_id=None):
 def incidents(authorization:str=Header(default="")):
     actor=staff(authorization)
     with connection() as db:
-        rows=inbox(db,actor)
+        rows=inbox(db,actor,individual=profile(actor)=="central_grievance_officer")
         checks=dict(db.execute("SELECT case_id,state FROM verification_reviews ORDER BY id"))
         messages=dict(db.execute("SELECT case_id,count(*) FROM case_events WHERE kind IN ('department_update','staff_message','message','clarification_requested') GROUP BY case_id"))
         for item in rows:

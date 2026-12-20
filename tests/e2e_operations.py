@@ -21,7 +21,7 @@ def check(url,db,officer,reviewer):
         citizen.locator("#lgd-location").select_option("municipal_corporation-249234")
         image=io.BytesIO()
         Image.new("RGB",(16,16),"teal").save(image,"PNG")
-        citizen.get_by_label("Attach a photo",exact=False).set_input_files({"name":"pipe.png","mimeType":"image/png","buffer":image.getvalue()})
+        citizen.get_by_label("Upload photo",exact=True).set_input_files({"name":"pipe.png","mimeType":"image/png","buffer":image.getvalue()})
         register_report(citizen)
         expect(citizen.get_by_text("Limited rules fallback",exact=False)).to_be_visible()
         citizen.get_by_text("Add evidence or photo",exact=True).click()

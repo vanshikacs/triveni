@@ -62,7 +62,9 @@ def check(url,db,officer,reviewer):
         expect(tracking).to_be_visible()
         ref=tracking.get_attribute("href").split("/")[-1]
         tracking.click()
-        expect(page.locator("main h2").first).to_contain_text(ref)
+        expect(page.locator("main h2").first).to_contain_text("The water pipe")
+        page.get_by_text("Reference · TC-…"+ref[-8:],exact=True).click()
+        expect(page.locator("details[open] code").filter(has_text=ref)).to_be_visible()
         page.locator("main").get_by_role("link",name="Incident Map",exact=True).click()
         expect(page).to_have_url(url+"/#locations/"+ref)
         expect(page.locator("main")).to_contain_text("26.85000, 80.95000")

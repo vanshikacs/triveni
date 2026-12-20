@@ -14,6 +14,7 @@ import java.util.Locale;
 /** The user's browser owns camera, location, Web Push, site permissions and service workers. */
 public final class MainActivity extends Activity {
     private static final String PUBLIC = "https://triveni-production.up.railway.app/";
+    private static final String PRESENTATION = PUBLIC + "presentation/";
     private boolean browserOpen;
 
     @Override protected void onCreate(Bundle state) {
@@ -23,13 +24,21 @@ public final class MainActivity extends Activity {
     }
 
     private void choose() {
-        String origin = getPreferences(MODE_PRIVATE).getString("origin", PUBLIC);
+        String previous = getPreferences(MODE_PRIVATE).getString("origin", PUBLIC);
+        String origin = getPreferences(MODE_PRIVATE).getString("workspace", PUBLIC.equals(previous) ? PRESENTATION : previous);
         new AlertDialog.Builder(this).setTitle("TRIVENI AI")
-            .setMessage("Open citizen services at\n" + origin)
-            .setPositiveButton("Open services", (dialog, which) -> open(origin))
-            .setNeutralButton("Presentation server", (dialog, which) -> configure())
+            .setMessage("Current workspace\n" + origin)
+            .setPositiveButton("Open workspace", (dialog, which) -> open(origin))
+            .setNeutralButton("Change workspace", (dialog, which) -> new AlertDialog.Builder(this)
+                .setTitle("Choose workspace").setItems(new String[]{"UP RISE presentation", "Public citizen services", "Team server"},
+                    (choice, index) -> { if (index == 2) configure(); else remember(index == 0 ? PRESENTATION : PUBLIC); }).show())
             .setNegativeButton("Close", (dialog, which) -> finish())
             .setOnCancelListener(dialog -> finish()).show();
+    }
+
+    private void remember(String address) {
+        getPreferences(MODE_PRIVATE).edit().putString("workspace", address).apply();
+        choose();
     }
 
     private void configure() {
@@ -45,12 +54,11 @@ public final class MainActivity extends Activity {
         form.show();
         form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String typed = input.getText().toString().trim().toLowerCase(Locale.ROOT);
-            if (!typed.matches("https://[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\\.up\\.railway\\.app/?")) {
-                input.setError("Enter a complete Railway HTTPS origin without a path."); return;
+            if (!typed.matches("https://[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\\.up\\.railway\\.app(/presentation)?/?")) {
+                input.setError("Use the Railway HTTPS address, optionally ending in /presentation/."); return;
             }
             String origin = typed.endsWith("/") ? typed : typed + "/";
-            getPreferences(MODE_PRIVATE).edit().putString("origin", origin).apply();
-            form.dismiss(); choose();
+            form.dismiss(); remember(origin);
         });
     }
 

@@ -319,7 +319,7 @@ def transition(cid:str,body:Action,authorization:str=Header(default="")):
         elif action=="clarify" and status in {"new","under_review","transferred","intake_verified"}:
             status="clarification_required"
         if action in {"accept","assign"}:
-            if not desk or status in {"awaiting_feedback","verified"}:
+            if (not desk and not (action=="accept" and profile(actor)=="central_grievance_officer")) or status in {"awaiting_feedback","verified"}:
                 raise HTTPException(409,"Review routing or reopen the incident before assignment.")
             assignee=body.assignee or actor
             status="acknowledged" if action=="accept" else "assigned"

@@ -40,7 +40,8 @@ def on_case_event(db,cid,action,seq):
     category=decision.get("category")
     locality=row["location_id"]
     permitted=bool(not issue["held"] and locality in locations() and category in TITLES
-                   and decision.get("suggested_department") and row["safety"]=="[]" and decision.get("urgency")!="P1"
+                   and (decision.get("suggested_department") or profile("officer")=="central_grievance_officer")
+                   and row["safety"]=="[]" and decision.get("urgency")!="P1"
                    and not PRIVATE_CONTEXT.search(row["text"]))
     if not permitted:
         if issue["visible"]:

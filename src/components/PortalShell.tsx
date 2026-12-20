@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Award, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, CircleUserRound, ClipboardList, FileBarChart2, FilePenLine, FileSearch, Globe2, House, Landmark, LayoutDashboard, LogIn, LogOut, MapPinned, Menu, MessagesSquare, Phone, ShieldCheck, SlidersHorizontal, WifiOff, X, type LucideIcon } from 'lucide-react';
 import { useInterface, words } from '../lib/interface';
+import { presentation, hostedJury } from '../lib/workspace';
 import NotificationBell from './NotificationBell';
 
 import directory from '../../data/department_directory.json';
@@ -47,7 +48,7 @@ export function PortalShell({segment,onLogout,children,reset,exercise}:{exercise
       <div className="account-chip">{staff?<ShieldCheck size={20}/>:<CircleUserRound size={20}/>}<span><strong>{account}</strong><small>{subtitle}</small></span></div></div></header>
       {!online&&<div className="offline-strip" role="status"><WifiOff size={17}/>{t('Offline. Keep your draft and reconnect to submit.','ऑफ़लाइन। ड्राफ्ट रखें और भेजने के लिए दोबारा कनेक्ट करें।')}</div>}
       <main id="main" data-route={segment} tabIndex={-1}>{staff&&groups[parent]&&<nav className="context-tabs" aria-label="Workspace sections">{groups[parent].filter(([k])=>!stateOnly.has(k)||staff.role==='reviewer').map(([k,label])=><a href={'#'+k} key={k} aria-current={segment===k?'page':undefined}>{label}</a>)}</nav>}{children}</main>
-      <footer className="site-foot"><span><ShieldCheck size={15}/> {t('TRIVENI AI · Demonstration environment','त्रिवेणी एआई · प्रदर्शन परिवेश')}</span><span><a href="tel:1076">1076</a> · <a href="https://jansunwai.up.nic.in/">Jansunwai</a> · <a href="#walkthroughReport">Try the fictional walkthrough</a></span>{reset}</footer>
+      <footer className="site-foot"><span><ShieldCheck size={15}/> {presentation?'UP RISE · Presentation workspace':hostedJury||exercise?t('TRIVENI AI · Demonstration environment','त्रिवेणी एआई · प्रदर्शन परिवेश'):t('TRIVENI AI · Public service','त्रिवेणी एआई · सार्वजनिक सेवा')}</span><span><a href="tel:1076">1076</a> · <a href="https://jansunwai.up.nic.in/">Jansunwai</a> · <a href="#walkthroughReport">Try the fictional walkthrough</a></span>{reset}</footer>
     </div>
     {!staff&&<nav className="bottom-nav" aria-label="Citizen mobile navigation">{citizen.filter(([k])=>['home','report','history','samman','profile'].includes(k)).map(([key,,,Icon],i)=><a href={'#'+key} key={key} className={key===segment?'selected':''} aria-current={key===segment?'page':undefined}><Icon size={21}/>{t(bottom[i],bottomHi[i])}</a>)}</nav>}
     <dialog ref={drawer} className="drawer"><button aria-label="Close navigation" className="icon-control close-btn" onClick={()=>drawer.current?.close()}><X/></button>{sidebar()}</dialog>

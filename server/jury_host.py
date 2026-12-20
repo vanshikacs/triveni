@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -59,7 +60,7 @@ async def listener(app,presentation):
         if presentation:
             gateway=secrets.token_urlsafe(40)
             env.update(TRIVENI_PRESENTATION_PIN=os.environ["TRIVENI_PRESENTATION_PIN"],TRIVENI_INTERNAL_GATEWAY=gateway)
-            for name in ("MODEL_KEY","MODEL","ACCOUNTS","LOCAL_MODEL","LOCAL_CONFIG"):
+            for name in ("MODEL_KEY","MODEL","ACCOUNTS","CITIZEN_CODES","LOCAL_MODEL","LOCAL_CONFIG"):
                 value=os.getenv("TRIVENI_PRESENTATION_"+name)
                 if value:env["TRIVENI_PRESENTATION_"+name]=value
             revision=os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("TRIVENI_RELEASE_COMMIT","")
@@ -155,6 +156,10 @@ async def forward(path,request,presentation):
     auth=request.headers.get("authorization","")
     if auth.startswith("Bearer "):headers["authorization"]=auth
     if presentation:headers["x-triveni-gateway"]=request.app.state.presentation_gateway
+    if path in {"citizen/login","citizen/logout","citizen/resume"}:
+        device=request.cookies.get("triveni_citizen_device","")
+        if device and re.fullmatch(r"[A-Za-z0-9_-]{40,64}",device):headers["cookie"]="triveni_citizen_device="+device
+        if request.url.hostname not in {"localhost","127.0.0.1"}:headers["x-triveni-https"]="1"
     try:
         url=httpx.URL(scheme="http",host="127.0.0.1",port=port,path="/api/"+path,query=request.scope["query_string"])
         # IntakeLimits has already bounded POST bodies. GET/HEAD have no body to relay.
@@ -165,6 +170,9 @@ async def forward(path,request,presentation):
     except httpx.RequestError as exc:
         raise HTTPException(503,"Jury workspace unavailable. Retry shortly.") from exc
     out={k:v for k,v in r.headers.items() if k in {"content-type","content-disposition","x-request-id"}}
+    if path in {"citizen/login","citizen/logout"} and r.headers.get("set-cookie","").startswith("triveni_citizen_device="):
+        cookie=r.headers["set-cookie"]
+        out["set-cookie"]=cookie if presentation else cookie.replace("Path=/api/citizen","Path=/jury-workspace/api/citizen")
     return Response(r.content,status_code=r.status_code,headers={**out,"Cache-Control":"private, no-store"})
 
 def mount(app):

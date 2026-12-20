@@ -148,7 +148,7 @@ def readiness():
 def release():
     revision = os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("TRIVENI_RELEASE_COMMIT", "")
     entry = ROOT / "dist" / "index.html"
-    return {"version":"up-rise-1.1","commit":revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None,
+    return {"version":"up-rise-1.2","commit":revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None,
             "frontend_sha256":hashlib.sha256(entry.read_bytes()).hexdigest() if entry.is_file() else None}
 
 

@@ -5,6 +5,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from uuid import uuid4
 from unittest.mock import patch
 import json
 
@@ -15,6 +16,33 @@ from server.main import app
 
 
 class PresentationAccess(unittest.TestCase):
+    def test_pending_intake_short_citizen_session_and_department_isolation(self):
+        central,roads,gate=(secrets.token_urlsafe(40) for _ in range(3))
+        env={"TRIVENI_OFFICER_TOKEN":central,"TRIVENI_CENTRAL_INTAKE":"1","TRIVENI_PRESENTATION_ENABLED":"0",
+             "TRIVENI_DESK_ACCOUNTS":json.dumps({"roads":{"department":"TRV-roads","token":roads}})}
+        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,env|{"TRIVENI_DATA_DB":str(Path(folder)/"tenant.sqlite3")}),TestClient(app) as client:
+            account={"alias":"ab","password":"2496"}
+            self.assertEqual(client.post("/api/citizen/register",json=account).status_code,422)
+            with patch.object(app.state,"presentation",SimpleNamespace(pin="84931",officer=central,gateway=gate),create=True):
+                client.headers["x-triveni-gateway"]=gate
+                client.post("/api/citizen/register",json=account).raise_for_status()
+                login=client.post("/api/citizen/login",json=account|{"remember_device":True})
+                self.assertIn("HttpOnly",login.headers["set-cookie"])
+                self.assertIn("Path=/presentation/api/citizen",login.headers["set-cookie"])
+                citizen="Bearer "+login.json()["token"]
+                result=cases.receive(cases.WebIntake(request_id=uuid4(),text="Please review this issue"),secrets.token_urlsafe(40),citizen,channel="web")
+                self.assertEqual(result["stage"],"received")
+                cid=result["id"]
+                headers={"Authorization":"Bearer "+central}
+                queue=client.get("/api/officer/incidents",headers=headers).json()
+                self.assertTrue(any(cid in r["cases"] and r["department"] is None for r in queue))
+                feed=client.get("/api/officer/notice-feed",headers=headers).json()["items"]
+                self.assertEqual(sum(n["case_id"]==cid and n["event"]=="received" for n in feed),1)
+                self.assertEqual(client.get("/api/officer/incidents",headers={"Authorization":"Bearer "+roads}).json(),[])
+                self.assertEqual(client.get("/api/state/database",headers=headers).status_code,403)
+                client.post("/api/citizen/logout",headers={"Authorization":citizen}).raise_for_status()
+                self.assertEqual(client.get("/api/citizen/profile",headers={"Authorization":citizen}).status_code,403)
+
     def test_pin_requires_isolated_worker_and_gateway_and_expires(self):
         pin=str(10000+secrets.randbelow(90000))
         key,gate=secrets.token_urlsafe(32),secrets.token_urlsafe(32)

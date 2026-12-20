@@ -92,7 +92,7 @@ function CitizenCase({ticket}:{ticket:Ticket}){
   useEffect(()=>{let alive=true;void task.run(async()=>{const d=await request<Detail>(path+'/timeline',headersFor(ticket));if(alive)setDetail(d);});return()=>{alive=false;};},[path,ticket.token]); // eslint-disable-line react-hooks/exhaustive-deps
   useTimelineUpdates(detail?.case.id,headers,setDetail);
   const latest=detail?.feedback.find(f=>f.incident_id===detail.case.incident_id&&f.cycle===detail.work.cycle);
-  return <article className="panel p-5 space-y-4"><div className="flex flex-wrap justify-between gap-3"><h2 className="break-all">{path.slice(7)}</h2><Button disabled={task.busy} onClick={()=>void task.run(load)}>Refresh timeline</Button></div>
+  return <article className="panel p-5 space-y-4"><div className="flex flex-wrap justify-between gap-3"><div><h2>{detail?.original_text?.slice(0,90)||'Complaint receipt'}</h2><details><summary>Reference · TC-…{path.slice(-8)}</summary><code className="break-all">{path.slice(7)}</code> <button className="quiet-btn" onClick={()=>void task.run(()=>navigator.clipboard.writeText(path.slice(7)))}>Copy full reference</button></details></div><Button disabled={task.busy} onClick={()=>void task.run(load)}>Refresh timeline</Button></div>
     {task.error&&<p role="alert">{task.error}</p>}{!detail&&task.busy&&<p role="status">Loading record…</p>}
     {detail&&<><p>Incident status · <strong>{human(detail.children?.length?detail.case_status:detail.work.status)}</strong> · {detail.work.assignee||'Awaiting assignment'}</p>
       {detail.case.current?.urgency==='P1'&&<p>Only share information you already have from a safe place. You can confirm the outcome remotely.</p>}

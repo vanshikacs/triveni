@@ -19,6 +19,8 @@ if __name__=="__main__":
     for key in tuple(os.environ):
         if key.startswith(("TRIVENI_","RAILWAY_","OPENAI_","ANTHROPIC_","TWILIO_","AGORA_","WHATSAPP_")):os.environ.pop(key)
     os.environ.update({k:values[k] for k in ("TRIVENI_PRESENTATION_ENABLED","TRIVENI_PRESENTATION_ACCESS_TOKEN","TRIVENI_PRESENTATION_PIN","TRIVENI_PRESENTATION_ACCOUNTS")})
+    codes=root/"citizen-demo-codes.json"
+    if codes.exists():os.environ["TRIVENI_PRESENTATION_CITIZEN_CODES"]=codes.read_text(encoding="utf8")
     os.environ.update(TRIVENI_DATA_DB=str(root/"presentation-rehearsal.sqlite3"),TRIVENI_SERVE_WEB="1",TRIVENI_RELEASE_COMMIT=args.commit)
     if args.offline_model:
         os.environ.update(TRIVENI_PRESENTATION_LOCAL_MODEL=str(args.offline_model),TRIVENI_PRESENTATION_LOCAL_CONFIG=str(args.offline_config or args.offline_model))

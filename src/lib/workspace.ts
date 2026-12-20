@@ -4,6 +4,7 @@ export const mountPath = presentation ? '/presentation' : hostedJury ? '/jury-wo
 const presentationPrefix = 'triveni-presentation:';
 const prefix = presentation ? presentationPrefix : hostedJury ? 'triveni-hosted-jury:' : '';
 const keyFor = (key: string) => prefix + key;
+export const rememberedDeviceKey = keyFor('triveni-remembered-citizen');
 
 export async function openPresentationDesk(pin: string) {
   // Opening the gated index lets the browser challenge the presenter and set the scoped cookie.
@@ -17,8 +18,8 @@ export async function openPresentationDesk(pin: string) {
   if (response.status === 401) throw new Error('Unlock the protected presentation workspace to use your demo PIN.');
   const session = await response.json();
   if (!response.ok) throw new Error(typeof session.detail === 'string' ? session.detail : 'Presentation sign-in failed.');
-  if (!session.token || session.department !== 'TRV-roads' || session.role === 'reviewer') {
-    throw new Error('The presentation roads officer session is unavailable.');
+  if (!session.token || session.profile !== 'central_grievance_officer' || session.role !== 'officer') {
+    throw new Error('The central grievance officer session is unavailable.');
   }
   window.sessionStorage.setItem(presentationPrefix + 'triveni-staff-session', JSON.stringify(session));
   window.location.assign('/presentation/#desk');

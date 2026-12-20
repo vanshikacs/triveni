@@ -126,7 +126,7 @@ def initialize():
     officer=os.getenv("TRIVENI_OFFICER_TOKEN","")
     reviewer=os.getenv("TRIVENI_REVIEWER_TOKEN","")
     if len(officer)>=24:
-        principals.append(("officer","emergency_operator",None,None))
+        principals.append(("officer",profile("officer"),None,None))
     if len(reviewer)>=24 and reviewer!=officer:
         principals.append(("reviewer","state_administrator",None,None))
     with connection(True) as db:
@@ -218,6 +218,7 @@ def owner(row, token):
 
 
 def profile(actor):
+    if actor=="officer" and os.getenv("TRIVENI_CENTRAL_INTAKE")=="1":return "central_grievance_officer"
     if actor.startswith("desk/"):
         return json.loads(os.getenv("TRIVENI_DESK_ACCOUNTS") or "{}").get(actor.split("/")[2],{}).get("role","department_officer")
     return "state_administrator" if actor=="reviewer" else "emergency_operator"
@@ -291,7 +292,7 @@ def logout(authorization:str=Header(default="")):
 def session(authorization: str = Header(default="")):
     actor=staff(authorization)
     parts=actor.split("/")
-    return {"role":parts[0],"department":parts[1] if len(parts)>1 else None,
+    return {"role":parts[0],"profile":profile(actor),"department":parts[1] if len(parts)>1 else None,
             "identity":parts[-1]}
 
 
@@ -433,6 +434,8 @@ def receive(body: Intake, x_case_token: str, authorization: str = "", *, channel
     with connection(True) as db:
         from .accounts import citizen_alias, link_receipt
         alias = citizen_alias(db, authorization) if authorization else None
+        if channel=="web" and os.getenv("TRIVENI_CENTRAL_INTAKE")=="1" and not alias:
+            raise HTTPException(403,"Sign in to your presentation citizen account before submitting.")
         if getattr(body,"share_local_issue",False) and not alias:
             raise HTTPException(403,"Sign in to invite local observations.")
         existing = db.execute("SELECT * FROM triage_cases WHERE receipt=?", (str(body.request_id),)).fetchone()

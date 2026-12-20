@@ -112,7 +112,8 @@ def check(url,db,officer,reviewer):
         expect(phone.locator("#loc")).to_be_editable()
         phone.goto(url+"/#report/photo")
         expect(phone.locator("input[capture=environment]")).to_have_count(1)
-        expect(phone.get_by_label("Attach a photo",exact=False)).to_be_visible()
+        expect(phone.get_by_text("Open camera",exact=True)).to_be_in_viewport()
+        expect(phone.get_by_text("Upload photo",exact=True)).to_be_in_viewport()
         assert not errors,errors
         browser.close()
     print("PASS: seven widths from 320 to 1440, public/staff routes, role gate, language control, manifest, offline draft and cache isolation.")

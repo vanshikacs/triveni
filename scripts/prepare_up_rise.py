@@ -90,6 +90,8 @@ if __name__=="__main__":
     args=cli.parse_args()
     if args.presentation:
         accounts=prepare(args.workspace)
+        codes=secrets.SystemRandom().sample(range(1000,10000),2)
+        save_new(args.workspace/"citizen-demo-codes.json",dict(zip(("citizen_a","citizen_b"),map(str,codes))))
         target=args.workspace/"presentation-private.json"
         if not target.exists():
             pin=os.getenv("TRIVENI_SETUP_PIN") or getpass("Demonstration officer PIN: ")

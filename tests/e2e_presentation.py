@@ -17,11 +17,12 @@ from check_hosted_jury import serve
 
 
 @contextmanager
-def service(root,gate,pin):
+def service(root,gate,pin,citizen_codes=None):
     env={k:v for k,v in os.environ.items() if not k.startswith(("TRIVENI_","RAILWAY_","OPENAI_","ANTHROPIC_","TWILIO_","AGORA_"))}
     dbfile=root/"operational.sqlite3"
     env.update(TRIVENI_DATA_DB=str(dbfile),TRIVENI_SERVE_WEB="1",TRIVENI_PRESENTATION_ENABLED="1",
                TRIVENI_PRESENTATION_ACCESS_TOKEN=gate,TRIVENI_PRESENTATION_PIN=pin)
+    if citizen_codes:env["TRIVENI_PRESENTATION_CITIZEN_CODES"]=json.dumps(citizen_codes)
     with patch.dict(os.environ,env,clear=True),ExitStack() as services:
         from server.main import app
         origin=services.enter_context(serve(app))
@@ -115,17 +116,14 @@ def run():
             expect(phone.get_by_text("Roads desk accepted the protected presentation complaint.",exact=True)).to_be_visible()
             expect(laptop.get_by_text("Review the road edge in this exercise photograph.",exact=True)).to_be_visible()
             expect(neighbor.get_by_text("Accepted for processing",exact=True)).to_be_visible()
-            for ctx,target,alias,link,heading in (
-                (phone.context,"history/"+cid,"citizen_a","Sign in to recover this receipt","Case timeline"),
-                (neighbor.context,neighbor.url.split("#",1)[1],"citizen_b","Sign in to view your locality","Your observation")):
+            for ctx,target,heading in (
+                (phone.context,"history/"+cid,"Case timeline"),
+                (neighbor.context,neighbor.url.split("#",1)[1],"Your observation")):
                 fresh=ctx.new_page()
                 fresh.goto(url+"/#"+target)
-                fresh.get_by_role("link",name=link).click()
-                fresh.get_by_label("Account alias").fill(alias)
-                fresh.get_by_label("Passphrase",exact=False).fill(creds[alias])
-                fresh.get_by_role("button",name="Continue",exact=True).click()
                 fresh.wait_for_url("**/#"+target)
                 expect(fresh.get_by_role("heading",name=heading,exact=True)).to_be_visible()
+                assert fresh.evaluate("!!sessionStorage.getItem('triveni-presentation:triveni-citizen-session')")
                 fresh.close()
         with service(root,gate,pin) as origin:
             admin={"Authorization":"Bearer "+creds["administrator"]}
