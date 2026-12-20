@@ -14,6 +14,22 @@ Install [the signed APK](../TRIVENI-AI.apk) as an **update** on both phones usin
 
 The app displays **UP RISE · Presentation workspace** inside the protected service. The public portal has its own database. The public-facing operational staff and the presentation officer have separate credentials. Community notifications expose the shareable local issue and its LI reference. The reporter's private status notification opens the corresponding TC.
 
+## Deployment and acceptance evidence for 1.3
+
+On 20 December 2026, the live API and frontend served version 1.3 from application revision `c2795604d43301f526df3476e892464982905f8e`. The signed APK SHA-256 is `7202ec856a98a4d2fbdac2a21ba113a81d237f5bdcc6ff4386558a31bf83832d`. The Android release build checked alignment, APK v2/v3 signatures, manifest version code and continuity with the v1.2 signer. [Live release identity](https://triveni-production.up.railway.app/api/release)
+
+Two citizens registered new accounts through the live Profile form, opted into Lucknow and registered two independent Chrome push subscriptions. The laptop's central desk received and individually opened all five staff notifications without a manual refresh. Both original uploaded photographs matched the stored bytes. The authorized receipt trace verified five account-linked database records, five incident links, four community contributions and three officer acceptances. The test subscriptions were paused after the run.
+
+| Citizen | Report | Verified live result |
+|---|---|---|
+| A | Road photograph | Roads desk, B's locality push and contribution, acceptance push to A |
+| A after browser restart | Broken pipe | Urban water desk, B's locality push and contribution, separate receipt and acceptance push to A |
+| B | Sanitation photograph | Sanitation desk, A's locality push and contribution, acceptance push to B |
+| B | Electricity | Power desk, A's locality push and contribution |
+| A | Insufficient information | Central desk notification and a persistent unassigned receipt |
+
+All five cases remained visible on refresh. The public service retained the previously reported pipe receipt and the protected tenant excluded it. The protected tenant uses rules-based classification and officer photo review. Android camera capture, lock-screen delivery, taps and session behavior across the two physical phones' own networks remain for the handset checklist above.
+
 ## Verified v1.2 baseline
 
 On 20 December 2026, Railway served v1.2 at application commit `667db93aa22945b46853139d6706b73499ba44c2`. The release API and served HTML agreed on SHA-256 `3c961bb83e050b92e4475ef724b160b54d8d117b8b2bb67c24b3aa3ed849cd2c`. Both phone accounts and the central officer use the protected presentation workspace. [Officer desk](https://triveni-production.up.railway.app/presentation/#desk) · [Public release identity](https://triveni-production.up.railway.app/api/release)
