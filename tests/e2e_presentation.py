@@ -1,6 +1,6 @@
 """Three browsers use the protected mounted service. Actual field-device acceptance is separate."""
 import base64
-from contextlib import contextmanager, closing
+from contextlib import contextmanager, closing, ExitStack
 import json
 import os
 from pathlib import Path
@@ -14,7 +14,6 @@ import httpx
 from playwright.sync_api import sync_playwright,expect
 from e2e_community import enter
 from check_hosted_jury import serve
-from server.main import app
 
 
 @contextmanager
@@ -23,7 +22,9 @@ def service(root,gate,pin):
     dbfile=root/"operational.sqlite3"
     env.update(TRIVENI_DATA_DB=str(dbfile),TRIVENI_SERVE_WEB="1",TRIVENI_PRESENTATION_ENABLED="1",
                TRIVENI_PRESENTATION_ACCESS_TOKEN=gate,TRIVENI_PRESENTATION_PIN=pin)
-    with patch.dict(os.environ,env,clear=True),serve(app) as origin:
+    with patch.dict(os.environ,env,clear=True),ExitStack() as services:
+        from server.main import app
+        origin=services.enter_context(serve(app))
         with httpx.Client(base_url=origin,timeout=4) as c:
             for _ in range(150):
                 try:
@@ -84,9 +85,15 @@ def run():
             neighbor.get_by_label("Comment for the officer").fill("Review the road edge in this exercise photograph.")
             neighbor.get_by_role("button",name="Save observation").click()
             expect(neighbor.get_by_text("Your observation was saved",exact=False)).to_be_visible()
-            laptop.goto(url+"/#desk")
+            login_requests=[]
+            laptop.on("request",lambda req: login_requests.append(req.url) if req.method=="POST" and req.url.endswith("/staff/login") else None)
+            laptop.goto(origin+"/#overview")
+            expect(laptop.get_by_role("link",name="Open protected officer PIN sign-in")).to_have_attribute("href","/presentation/#desk")
             laptop.get_by_label("Demo officer PIN or staff token").fill(pin)
             laptop.get_by_role("button",name="Open workspace").click()
+            laptop.wait_for_url(url+"/#desk")
+            assert login_requests==[url+"/api/staff/login"]
+            assert laptop.evaluate("sessionStorage.getItem('triveni-staff-session')") is None
             expect(laptop.get_by_label("Incident search",exact=False).or_(laptop.get_by_placeholder("Landmark, case or incident")).first).to_be_visible()
             laptop.get_by_role("button",name="Notifications",exact=True).click()
             laptop.locator('dialog a[href="#desk/'+cid+'"]').filter(has_text="department recommended").first.click()

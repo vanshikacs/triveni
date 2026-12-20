@@ -14,6 +14,8 @@ On 20 December 2026, Railway served PR #8's merge commit `e8e52c79d7b598b3ed36af
 
 ## Activate the protected tenant
 
+The production tenant was activated on 20 December 2026. Its HTTPS preflight authenticated both citizens, the roads officer and the separate administrator. Schema 21, the citizen and staff event feeds and tenant Web Push configuration passed. Chrome opened the roads queue after the presenter gate and PIN sign-in. The steps below document provisioning and verification for operators. On the configured service, presenters can go directly to the [officer desk](https://triveni-production.up.railway.app/presentation/#desk).
+
 1. Deploy the reviewed protected-presentation revision to the existing Railway service. Retain its existing database path, persistent volume and replica count. No production migration, reset or volume initialization is needed for the PIN feature.
 2. Privately open `%TEMP%\triveni-up-rise-presenter\presentation-private.json` on the presenter laptop. Import its four keys into that Railway service's private variables. The file contains the independent gate credential, operator-selected PIN and dedicated account credentials. Use the private variables editor. Keep it out of Git, build arguments, screenshots and public issue text. A Windows CurrentUser encrypted backup is in `%LOCALAPPDATA%\TRIVENI\UP-RISE\presentation-tenant.dpapi`.
 3. Redeploy with the settings. The existing service mounts the same product at `/presentation/`. A loopback worker holds a separate persistent SQLite database under `<production-db-filename>.up-rise/community.sqlite3` on the volume. Both phones and the officer must stay under this prefix. Its citizen accounts start with no complaints. Its Web Push identity is generated on the volume and reused on restart. The existing production staff credential and existing jury-workspace behavior are independent.
@@ -27,6 +29,8 @@ $site = 'https://triveni-production.up.railway.app'
 ```
 
 The four-hour presenter gate is the username **presenter** and the strong access token from the private file. The officer PIN works only behind that gate, only as a Lucknow roads officer, and only on the tenant login endpoint. It issues a normal one-hour staff session. The PIN cannot authorize an API request directly. Login requests are rate limited. The application rechecks role, department, geography and private receipt permissions. A separate administrator credential is required for the data overview.
+
+At the public **Staff sign in** form, a five-digit demo PIN opens the protected roads queue when the tenant is enabled. First-time browsers prompt for the presenter gate. **Open protected officer PIN sign-in** opens the tenant directly if a browser suppresses the prompt. The PIN is sent to the tenant login endpoint and only the issued session is stored in the presentation workspace.
 
 ## On the two phones and laptop
 

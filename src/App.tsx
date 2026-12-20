@@ -1,4 +1,4 @@
-import { workspaceSession } from './lib/workspace';
+import { mountPath, openPresentationDesk, workspaceSession } from './lib/workspace';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { useStore } from './lib/store';
@@ -34,16 +34,21 @@ type WorkspaceKind = 'checking' | 'demo' | 'staff' | 'presentation' | 'unavailab
 function demoSession(role:string){
   return request<Staff>('/showcase/enter/'+encodeURIComponent(role),{},{});
 }
-function SignIn({route,enter,locale,workspace,scene}:{route:string;enter:(s:Staff)=>void;locale:Locale;workspace:WorkspaceKind;scene?:FeaturedCase}){
+function SignIn({route,enter,locale,workspace,presentationAvailable,scene}:{route:string;enter:(s:Staff)=>void;locale:Locale;workspace:WorkspaceKind;presentationAvailable:boolean;scene?:FeaturedCase}){
   const [token,setToken]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const t=(en:string,hi:string)=>words(locale,en,hi);
   const label=route==='state'?'State reviewer access token':route==='command'||route==='review'?'Staff access token':'Department or staff access token';
   const demo=workspace==='demo';
+  const offersPin=presentationAvailable && workspace==='staff' && !mountPath && !stateOnly.has(route);
   async function submit(e:React.FormEvent){
     e.preventDefault();
     if(busy || workspace==='checking' || workspace==='unavailable')return;
     setError('');setBusy(true);
     try{
+      if(offersPin && /^\d{5}$/.test(token.trim())){
+        await openPresentationDesk(token.trim());
+        return;
+      }
       const data=demo ? await demoSession(scene?'case-'+scene.slug:'supervisor') : await request<Staff>('/staff/login',{Authorization:'Bearer '+token.trim()},{});
       if(stateOnly.has(route)&&data.role!=='reviewer')throw new Error('State reviewer access is required for analytics.');
       enter(data);
@@ -55,8 +60,9 @@ function SignIn({route,enter,locale,workspace,scene}:{route:string;enter:(s:Staf
     {workspace==='checking' ? <p role="status">{t('Connecting to the workspace…','कार्यक्षेत्र से जुड़ रहे हैं…')}</p>
       : workspace==='unavailable' ? <><p role="alert">{t('The workspace could not be reached.','कार्यक्षेत्र से संपर्क नहीं हो सका।')}</p><button className="primary-link" onClick={()=>location.reload()}>{t('Retry connection','फिर कोशिश करें')}</button></>
       : <form onSubmit={submit}>
-        <p>{workspace==='presentation'&&!stateOnly.has(route)?t('Enter your presenter-issued PIN to open the Lucknow roads queue.','लखनऊ सड़क विभाग की कतार खोलने के लिए अपना प्रस्तुति पिन दर्ज करें।'):demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
-        {!demo&&<label>{workspace==='presentation'&&!stateOnly.has(route)?t('Demo officer PIN or staff token','डेमो अधिकारी पिन या कर्मचारी टोकन'):t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>}
+        <p>{offersPin?t('Use your staff token for this workspace, or enter your demo PIN to open the protected Lucknow roads queue.','इस कार्यक्षेत्र के लिए कर्मचारी टोकन दर्ज करें या सुरक्षित लखनऊ सड़क विभाग की कतार खोलने के लिए अपना डेमो पिन दर्ज करें।'):workspace==='presentation'&&!stateOnly.has(route)?t('Enter your presenter-issued PIN to open the Lucknow roads queue.','लखनऊ सड़क विभाग की कतार खोलने के लिए अपना प्रस्तुति पिन दर्ज करें।'):demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
+        {offersPin&&<p><a href="/presentation/#desk">{t('Open protected officer PIN sign-in','सुरक्षित अधिकारी पिन प्रवेश खोलें')}</a></p>}
+        {!demo&&<label>{offersPin||workspace==='presentation'&&!stateOnly.has(route)?t('Demo officer PIN or staff token','डेमो अधिकारी पिन या कर्मचारी टोकन'):t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>}
         <button className="primary-link" disabled={busy}>{busy?t('Verifying…','जाँच जारी…'):demo?t('Open demo staff dashboard','डेमो कर्मचारी डैशबोर्ड खोलें'):route==='command'?t('Open queue','कतार खोलें'):t('Open workspace','कार्यक्षेत्र खोलें')}</button>
         {error&&<p role="alert">{error}</p>}
       </form>}
@@ -123,7 +129,7 @@ export default function App(){
   }
   let screen;
   if(workspace==='demo'&&!showcase&&!exerciseError)screen=<p role="status" className="citizen-page">Opening jury workspace…</p>;
-  else if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale} workspace={workspace} scene={seg==='desk'?selectedScene:undefined}/>;
+  else if(restricted&&!staff)screen=<SignIn key={seg} route={seg} enter={setStaff} locale={locale} workspace={workspace} presentationAvailable={presentationAvailable} scene={seg==='desk'?selectedScene:undefined}/>;
   else if(stateOnly.has(seg)&&staff?.role!=='reviewer')screen=<section className="citizen-page"><h1>State reviewer access required</h1><a href="#desk">Open department workspace</a></section>;
   else if(seg==='vera'||seg==='exercise')screen=<VeraWorkspace view={param||'overview'} chosen={incident} demo/>;
   else if(['messages','updates','rooms','relay'].includes(seg))screen=<CitizenMessages chosen={param} jury={workspace==='demo'} room={seg==='rooms'||seg==='relay'||incident==='room'}/>;

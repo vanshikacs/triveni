@@ -1,8 +1,28 @@
 export const hostedJury = window.location.pathname.startsWith('/jury-workspace/');
 export const presentation = window.location.pathname.startsWith('/presentation/');
 export const mountPath = presentation ? '/presentation' : hostedJury ? '/jury-workspace' : '';
-const prefix = presentation ? 'triveni-presentation:' : hostedJury ? 'triveni-hosted-jury:' : '';
+const presentationPrefix = 'triveni-presentation:';
+const prefix = presentation ? presentationPrefix : hostedJury ? 'triveni-hosted-jury:' : '';
 const keyFor = (key: string) => prefix + key;
+
+export async function openPresentationDesk(pin: string) {
+  // Opening the gated index lets the browser challenge the presenter and set the scoped cookie.
+  const gate = await fetch('/presentation/', { cache: 'no-store', redirect: 'error' });
+  if (!gate.ok) throw new Error('Unlock the protected presentation workspace to use your demo PIN.');
+  const response = await fetch('/presentation/api/staff/login', {
+    method: 'POST', cache: 'no-store', redirect: 'error',
+    headers: { Authorization: 'Bearer ' + pin, 'Content-Type': 'application/json' },
+    body: '{}', signal: AbortSignal.timeout(30000),
+  });
+  if (response.status === 401) throw new Error('Unlock the protected presentation workspace to use your demo PIN.');
+  const session = await response.json();
+  if (!response.ok) throw new Error(typeof session.detail === 'string' ? session.detail : 'Presentation sign-in failed.');
+  if (!session.token || session.department !== 'TRV-roads' || session.role === 'reviewer') {
+    throw new Error('The presentation roads officer session is unavailable.');
+  }
+  window.sessionStorage.setItem(presentationPrefix + 'triveni-staff-session', JSON.stringify(session));
+  window.location.assign('/presentation/#desk');
+}
 
 // A presenter can keep a genuine receipt and a fictional receipt in the same tab.
 export const workspaceSession = {
