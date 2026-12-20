@@ -174,7 +174,7 @@ export default function App(){
     </div></details></aside>}>
 
     {exerciseError&&<p role="alert">{exerciseError}</p>}
-    {presentationAvailable&&(['home','desk','profile','report','community'].includes(seg))&&<p className="citizen-page"><a className="primary-link" href={'/presentation/#'+seg}>{words(locale,'Open protected presentation workspace','सुरक्षित प्रस्तुति कार्यक्षेत्र खोलें')}</a></p>}
+    {presentationAvailable&&(['home','desk','profile','report','community'].includes(seg))&&<div className="citizen-page"><strong>{words(locale,'Public citizen service','सार्वजनिक नागरिक सेवा')}</strong><p><a className="primary-link" href={'/presentation/#'+seg}>{words(locale,'Open protected presentation workspace','सुरक्षित प्रस्तुति कार्यक्षेत्र खोलें')}</a></p></div>}
     {workspace==='presentation'&&<p className="recording-banner">{words(locale,'UP RISE · Presentation workspace','UP RISE · प्रस्तुति कार्यक्षेत्र')}{seg==='profile'&&revision&&<small> · {location.hostname} · {revision}</small>}
       {staff?.role==='desk'&&<button type="button" className="quiet-btn" onClick={()=>{logout();location.hash='#desk';}}>{words(locale,'Switch to central intake with your demo PIN','डेमो पिन से केंद्रीय शिकायत कक्ष खोलें')}</button>}</p>}
     {featured.length>0&&(seg==='home'||(seg==='overview'&&staff)||((seg==='desk'&&staff||seg==='history')&&selectedScene))&&

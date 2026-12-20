@@ -40,7 +40,7 @@ def check(workspace,origin,expected_commit=None,presentation=False):
         health=get("health")
         if presentation and not health.get("presentation_tenant"):raise ValueError("The selected API is not the protected presentation tenant.")
         release=get("release")
-        if release["version"]!="up-rise-1.2" or (expected_commit and release["commit"]!=expected_commit):
+        if release["version"]!="up-rise-1.3" or (expected_commit and release["commit"]!=expected_commit):
             raise ValueError("Unexpected release revision.")
         entry=client.get(origin.rstrip("/")+"/")
         entry.raise_for_status()

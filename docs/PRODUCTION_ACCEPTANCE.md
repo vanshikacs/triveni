@@ -1,6 +1,20 @@
 # UP RISE • public release and physical acceptance
 
-## Verified deployment
+## Install Android 1.3 and open the three devices
+
+Install [the signed APK](../TRIVENI-AI.apk) as an **update** on both phones using the same Android user and default browser. The application ID is `app.shecodes.triveni`, version code 4. Keep the existing app and browser site data to preserve valid sessions. A fresh installation opens the protected Railway workspace automatically. An update preserves an explicitly selected workspace. To change it, exit the browser view, choose **Change workspace → UP RISE presentation**, and confirm the presentation banner.
+
+1. On each phone, unlock the browser gate with username **presenter** and the privately issued gate password. On the presenter laptop the handset-only credential sheet is `%TEMP%\triveni-up-rise-presenter\handset-access.txt`. It contains the gate and the central officer PIN. Keep this file private.
+2. Each citizen opens **Profile → Create a new account**, chooses an independent alias (2 or more characters) and a passphrase or PIN (4 or more), and saves their recovery code privately. Register each alias once. An existing citizen can select **Sign in**. After a browser restart, a valid remembered account and its receipts return automatically.
+3. On each signed-in profile open **Choose your locality and enable device notifications**. Select **Lucknow Municipal Corporation**, tap **Receive local updates**, then tap **Enable device notifications** and grant browser and Android notification permission. Confirm the subscribed locality on both phones.
+4. On the laptop, unlock the same gate, enter **12345**, and click **Open workspace**. Keep **Central grievance intake** open. If an older roads session is already open, select **Switch to central intake with your demo PIN**. [Laptop officer URL](https://triveni-production.up.railway.app/presentation/#desk)
+5. Lock B. On A, start **Report an issue**, take a fresh road photograph, choose the shared locality, opt into **Invite local observations**, and submit once. Record the TC. Tap B's Android notification, record the LI, and submit an observation. Open the corresponding laptop notification, match the description, original photograph, location, assessment and observation, and accept while A is locked. Tap A's update and match its TC.
+6. Keep A signed in and submit “The pipe is broken.” Record the second TC and check that both cases remain independently visible. Then have B upload a new sanitation photograph and A contribute. Submit an electricity complaint and an ambiguous complaint. Verify the central queue lists all five and that the ambiguous case remains visible before assignment.
+7. Put one phone on mobile data and the other on a separate network. Background, lock, unlock and reopen each app, then change networks. Check the same aliases, existing receipts and pending notices. Refresh all three devices at the end. For each TC use a separate authorized administrator session in **System health → Database overview → Trace receipt** to match its incident, owner, attachment, assessment, notices and officer action. Record models, networks, TC/LI references and actual lock-screen delivery results.
+
+The app displays **UP RISE · Presentation workspace** inside the protected service. The public portal has its own database. The public-facing operational staff and the presentation officer have separate credentials. Community notifications expose the shareable local issue and its LI reference. The reporter's private status notification opens the corresponding TC.
+
+## Verified v1.2 baseline
 
 On 20 December 2026, Railway served v1.2 at application commit `667db93aa22945b46853139d6706b73499ba44c2`. The release API and served HTML agreed on SHA-256 `3c961bb83e050b92e4475ef724b160b54d8d117b8b2bb67c24b3aa3ed849cd2c`. Both phone accounts and the central officer use the protected presentation workspace. [Officer desk](https://triveni-production.up.railway.app/presentation/#desk) · [Public release identity](https://triveni-production.up.railway.app/api/release)
 
@@ -12,13 +26,9 @@ On 20 December 2026, Railway served v1.2 at application commit `667db93aa22945b4
 | Presentation tenant | The gate challenged fresh browsers. The central PIN opened the protected intake desk. The central staff session was denied operational staff access and the tenant administrator overview. |
 | APK | The signed v1.2 APK installed on an Android 15 emulator and opened the protected Railway URL. Physical handset acceptance is pending. |
 
-## Android 1.2 and central intake
+## Account and session details
 
-The repository download is [TRIVENI-AI.apk](../TRIVENI-AI.apk), version 1.2 (code 3), SHA-256 `6f192b321bdabe307d7c2cdc502eab8550de4121d04de7fb1f91f862bda1a398`. It is signed with the same certificate as the earlier app. Install it as an update on each phone.
-
-Install the signed `release/TRIVENI-UP-RISE-1.2.apk` on both phones. **UP RISE presentation** is the default workspace. **Change workspace** lets a user intentionally switch to public citizen services. Open the protected workspace on all three devices. In Profile, confirm the presentation banner, host, build and signed-in citizen alias.
-
-Use `citizen_a` on one phone and `citizen_b` on the other. Their separate four-digit sign-in codes are in the presenter's private `%TEMP%\triveni-up-rise-presenter\citizen-demo-codes.json`. The service setting `TRIVENI_PRESENTATION_CITIZEN_CODES` contains that JSON map. The existing account, recovery process and strong passphrase remain valid. New protected accounts accept aliases of two or more characters and passphrases of four or more characters. Public accounts retain the existing 12-character minimum.
+Both phones can register their own accounts. The existing `citizen_a` and `citizen_b` accounts are also available with their separate codes in the presenter's private `%TEMP%\triveni-up-rise-presenter\citizen-demo-codes.json`. The service setting `TRIVENI_PRESENTATION_CITIZEN_CODES` contains that JSON map. Public accounts retain the existing 12-character minimum.
 
 A successful browser sign-in sets a workspace-scoped HttpOnly device cookie with a 30-day expiry. HTTPS deployments mark it Secure. Fresh tabs and browser restarts can recover the session and receipt wallet. Explicit sign-out or credential recovery revokes the session. The separate presenter gate can request another unlock after four hours. Use the gate credential at the browser prompt and the citizen's own PIN in the app.
 
@@ -50,9 +60,9 @@ At the public **Staff sign in** form, a five-digit demo PIN opens the protected 
 
 | Device | Procedure and evidence to record |
 |---|---|
-| Both phones | Install the signed v1.2 APK as an update and open its **UP RISE presentation** workspace. Confirm the **UP RISE · Presentation workspace** banner. Unlock with the presenter credential once per browser. Obtain each phone's private four-digit code from `citizen-demo-codes.json`. |
-| Phone B | Open `/presentation/#profile`, sign in as `citizen_b`, open **Local civic activity**, confirm Lucknow and enable device notifications. Grant Android and browser notification permission. Background and lock B before A submits. |
-| Phone A | Sign in independently as `citizen_a`. Enable device notifications. Open `/presentation/#report/photo`, grant camera permission, photograph a new public road issue in the officer's scope, confirm its actual location and describe the visible damage. Enable **Invite local observations** and submit once. Record the TC receipt and displayed assessment source. |
+| Both phones | Install the signed v1.3 APK as an update. Confirm the **UP RISE · Presentation workspace** banner. Unlock with the presenter credential once per browser and register separate accounts. |
+| Phone B | Open **Local civic activity**, subscribe to Lucknow and enable device notifications. Grant Android and browser notification permission. Background and lock B before A submits. |
+| Phone A | Enable device notifications. Open `/presentation/#report/photo`, grant camera permission, photograph a new public road issue, confirm its actual location and describe the visible damage. Enable **Invite local observations** and submit once. Record the TC receipt and displayed assessment source. |
 | Phone B | Record the lock-screen arrival time. Tap the OS notification and record the LI reference. Submit a corroboration, disagreement or additional information. An officer must clear a photo for community sharing. Until then, B sees the safe issue description and may contribute or wait for clearance. |
 | Officer laptop | Open `/presentation/#desk`, unlock the presenter gate, enter the issued PIN and select **Open workspace**. In the bell, open the notification for A's TC. Check the original photo, location, description, visual assessment or fallback, recommended department, related incidents and B's contribution. Clear a safe photo for sharing where appropriate. Accept with a reason. Assign or update progress. **Request clarification** returns a question to the citizen. **Transfer** requires an eligible department and reason. |
 | All three | Lock A before acceptance. Record the arrival time, tap the acceptance notification and confirm the private TC. Verify B's LI shows **Accepted for processing**. Check the queue, map and incident timeline. Disconnect one device during an update, reconnect, refresh all three and reopen. Record the handset models, browser versions, networks, release SHA, TC, LI, timestamps and any failures. |

@@ -20,12 +20,16 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         browserOpen = state != null && state.getBoolean("browserOpen");
-        if (!browserOpen) choose();
+        if (!browserOpen) open(savedWorkspace());
+    }
+
+    private String savedWorkspace() {
+        String previous = getPreferences(MODE_PRIVATE).getString("origin", PUBLIC);
+        return getPreferences(MODE_PRIVATE).getString("workspace", PUBLIC.equals(previous) ? PRESENTATION : previous);
     }
 
     private void choose() {
-        String previous = getPreferences(MODE_PRIVATE).getString("origin", PUBLIC);
-        String origin = getPreferences(MODE_PRIVATE).getString("workspace", PUBLIC.equals(previous) ? PRESENTATION : previous);
+        String origin = savedWorkspace();
         new AlertDialog.Builder(this).setTitle("TRIVENI AI")
             .setMessage("Current workspace\n" + origin)
             .setPositiveButton("Open workspace", (dialog, which) -> open(origin))
@@ -38,7 +42,7 @@ public final class MainActivity extends Activity {
 
     private void remember(String address) {
         getPreferences(MODE_PRIVATE).edit().putString("workspace", address).apply();
-        choose();
+        open(address);
     }
 
     private void configure() {
@@ -82,6 +86,9 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == 1) finish();
+        if (request == 1) {
+            browserOpen = false;
+            if (!isFinishing()) choose();
+        }
     }
 }
