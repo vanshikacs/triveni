@@ -1,4 +1,5 @@
 import {TechnicalReports} from './Support';
+import DatabaseOverview from './DatabaseOverview';
 import { useEffect, useState } from 'react';
 import { Activity, ArrowRight, ClipboardList, Download, Landmark, ListChecks, RefreshCw, Siren } from 'lucide-react';
 import type { Staff } from '../lib/interface';
@@ -22,7 +23,12 @@ export default function WorkspaceViews({view,staff}:{view:string;staff:Staff}){
     else if(view==='overview'||view==='reports')setRows(await request('/officer/incidents',headers));
     setReady(true);
   }
-  useEffect(()=>{void task.run(load);if(view!=='updates')return;const timer=setInterval(()=>{if(document.visibilityState==='visible')void task.run(load);},20000);return()=>clearInterval(timer);},[view,staff.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{void task.run(load);const update=()=>{if(document.visibilityState==='visible')void task.run(load);};
+    if(!['updates','overview','reports'].includes(view))return;
+    window.addEventListener('triveni-record-updated',update);
+    const timer=setInterval(update,20000);
+    return()=>{clearInterval(timer);window.removeEventListener('triveni-record-updated',update);};
+  },[view,staff.token]); // eslint-disable-line react-hooks/exhaustive-deps
   if(view==='audit')return <div className="citizen-page"><div className="eyeline">GOVERNANCE</div><h1>{t('Audit logs','ऑडिट लॉग')}</h1><AuditSearch token={staff.token}/></div>;
   const titles:Record<string,string>={overview:t('Command Center','नियंत्रण केंद्र'),reports:t('Incident reports','घटना रिपोर्ट'),health:t('System health','सेवा स्थिति'),authorities:t('Authorities','प्राधिकरण'),updates:t('Live updates','नवीनतम अपडेट')};
   const list=rows.filter(r=>[r.summary,r.area,r.department,r.incident_id].join(' ').toLowerCase().includes(q.toLowerCase()));
@@ -34,7 +40,7 @@ export default function WorkspaceViews({view,staff}:{view:string;staff:Staff}){
       <div className="metric-grid">{[[ClipboardList,'Citizen complaints',rows.reduce((n,r)=>n+r.cases.length,0)],[ListChecks,'Unique incidents',rows.length],[Siren,'Priority incidents',rows.filter(r=>r.priority==='P1').length],[Activity,'Overdue review',rows.filter(r=>r.overdue&&!r.first_review).length]].map(([Icon,name,value])=>{const Glyph=Icon as typeof Activity;return <article key={String(name)}><Glyph size={19}/><strong>{String(value)}</strong><span>{String(name)}</span></article>;})}</div>
       <section className="panel p-5 space-y-3"><div className="page-title"><h2>{view==='reports'?'Incident report register':'Department work items'}</h2>{view==='reports'&&<button className="quiet-btn" disabled={task.busy||!list.length} onClick={()=>void task.run(async()=>{const data=await request('/officer/export',headers,{kind:'incidents',ids:list.map(r=>r.incident_id)});saveFile('triveni-scoped-incidents.json',data);})}><Download size={15}/>Export displayed</button>}</div>
       <label>Search incidents<input className="field" value={q} onChange={e=>setQ(e.target.value)}/></label>{!list.length&&<p>No matching incidents.</p>}{list.map(r=><a className="report-row" href={'#desk/'+r.cases[0]} key={r.incident_id}><span className={'status-pill '+(r.priority==='P1'?'critical':'')}>{r.priority}</span><div><strong>{r.summary}</strong><small>{r.area||'Area unverified'} · {r.cases.length} case(s) · {human(r.status)}</small></div><ArrowRight size={17}/></a>)}</section></>}
-    {view==='health'&&staff.role==='reviewer'&&<TechnicalReports token={staff.token}/>}
+    {view==='health'&&staff.role==='reviewer'&&<><DatabaseOverview token={staff.token}/><TechnicalReports token={staff.token}/></>}
     {view==='reports'&&<Drishti token={staff.token}/>}
   </section>;
 }

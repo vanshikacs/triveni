@@ -5,6 +5,8 @@ export type Work = {incident_id:string; status:string; assignee:string|null; rev
 type Evidence = {id:string; actor:string; caption:string; photo:number; cycle:number|null};
 export type Verification={id:number;state:string;reason:string;actor:string;at:number};
 export type Detail = {required_work?:{department:string;due:number|null;state:string}[];intake_answers?:{key:string;value:string}[];case:LiveCase; case_status:string; original_text:string; location:string; work:Work; evidence:Evidence[];
+  reporter_reference?:string|null;
+  intake_source?:{channel:string;method:string;location_source:string;preferred_language:string|null;original_transcript:string|null;audio_event:number|null}|null;
   credits?:{kind:string;points:number;at:number}[];
   credibility?:{verification:string;reported_people:number|null;coverage:Record<string,boolean>;independent_receipts:number;similar_candidates:number;safety_reasons:string[];observations:{injury_observations:string[]}};
   children?:{id:string;category:string;department:string|null;status:string;priority:string}[];verification?:Verification[];
@@ -31,8 +33,8 @@ export function saveFile(name:string,data:unknown) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-export async function readPhoto(file:File){
-  if(file.size>2*1024*1024) throw new Error('Choose a JPEG or PNG up to 2 MiB.');
+export async function readPhoto(file:File,maxMiB=2){
+  if(file.size>maxMiB*1024*1024) throw new Error('Choose a file up to '+maxMiB+' MiB.');
   const data=await new Promise<string>((resolve,reject)=>{
     const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Cannot read photo.'));reader.readAsDataURL(file);
   });
@@ -44,7 +46,7 @@ export function useTimelineUpdates(id:string|undefined,headers:Record<string,str
   useEffect(()=>{
     if(!id)return;
     let active=true;
-    const timer=window.setInterval(async()=>{
+    const load=async()=>{
       if(document.visibilityState!=='visible')return;
       const h:Record<string,string>=auth?{Authorization:auth}:{'X-Case-Token':owner};
       try {
@@ -56,7 +58,9 @@ export function useTimelineUpdates(id:string|undefined,headers:Record<string,str
             d.evidence.length>=old.evidence.length?d:old;
         });
       } catch { /* The explicit refresh action displays network and authorization errors. */ }
-    },20000);
-    return ()=>{active=false;window.clearInterval(timer);};
+    };
+    const timer=window.setInterval(load,20000);
+    window.addEventListener('triveni-record-updated',load);
+    return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('triveni-record-updated',load);};
   },[id,auth,owner,update]);
 }

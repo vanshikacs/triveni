@@ -12,6 +12,8 @@ def railway_database():
     setting = os.getenv("TRIVENI_DATA_DB", "").strip()
     if not setting:
         raise SystemExit("TRIVENI_DATA_DB is unset. In Railway service Variables, set it to the full SQLite file path on the attached volume.")
+    if not Path(setting).is_absolute():
+        raise SystemExit("TRIVENI_DATA_DB must be an absolute SQLite file path inside the Railway volume mount.")
     path = Path(setting).resolve()
     if path == root:
         raise SystemExit("TRIVENI_DATA_DB points to the volume directory. Include the SQLite filename.")

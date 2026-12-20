@@ -21,6 +21,7 @@ from .intelligence import Extraction, Category, Urgency, VERSION, desks, determi
 from .model import Run, assess
 from .observations import affected_count, distance, pin, reports as observations
 from .intelligence import DANGER,norm
+from .intake_source import Source, Recording, fingerprint, prepare_media, save_source
 
 request_ref = ContextVar("triveni_request_ref",default=None)
 request_method = ContextVar("triveni_method",default="GET")
@@ -106,6 +107,32 @@ def initialize():
             db.executescript((Path(__file__).parent/"migrations/014_wa_receipts.sql").read_text(encoding="utf8"))
         if not db.execute("SELECT 1 FROM schema_versions WHERE version=15").fetchone():
             db.executescript((Path(__file__).parent/"migrations/015_wa_lifecycle.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=16").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/016_citizen_identity.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=17").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/017_intake_sources.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=18").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/018_staff_directory.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=19").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/019_local_activity.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=20").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/020_observation_recognition.sql").read_text(encoding="utf8"))
+        if not db.execute("SELECT 1 FROM schema_versions WHERE version=21").fetchone():
+            db.executescript((Path(__file__).parent/"migrations/021_receipt_push.sql").read_text(encoding="utf8"))
+    # Reconcile the boot-time operator configuration without persisting credentials.
+    principals=[("desk/"+a["department"]+"/"+alias,a.get("role","department_officer"),
+                 a["department"],json.dumps(a["location_ids"]) if a.get("location_ids") else None)
+                for alias,a in accounts.items()]
+    officer=os.getenv("TRIVENI_OFFICER_TOKEN","")
+    reviewer=os.getenv("TRIVENI_REVIEWER_TOKEN","")
+    if len(officer)>=24:
+        principals.append(("officer","emergency_operator",None,None))
+    if len(reviewer)>=24 and reviewer!=officer:
+        principals.append(("reviewer","state_administrator",None,None))
+    with connection(True) as db:
+        db.execute("UPDATE staff_profiles SET enabled=0")
+        db.executemany("""INSERT INTO staff_profiles VALUES(?,?,?,?,1) ON CONFLICT(actor) DO UPDATE SET
+              role=excluded.role,department=excluded.department,location_ids=excluded.location_ids,enabled=1""",principals)
 
 def dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -160,6 +187,9 @@ def audit(db, cid, action, actor, **fields):
                (cid, time.time(), actor, action, dump(fields)))
     from .notifications import enqueue
     enqueue(db,cid,action,str(entry.lastrowid),fields)
+    from .community import on_case_event
+    on_case_event(db,cid,action,entry.lastrowid)
+    return entry.lastrowid
 
 
 def row_for(db, cid):
@@ -178,8 +208,12 @@ def owner(row, token):
         with connection() as db:
             if not token or not db.execute("""SELECT 1 FROM citizen_wallet WHERE recovery_hash=? AND
                     (case_id=? OR case_id=(SELECT parent FROM child_tickets WHERE child=?))
-                    UNION ALL SELECT 1 FROM wa_case_sources WHERE case_id=? AND web_hash=?""",
-                    (digest(token),row["id"],row["id"],row["id"],digest(token))).fetchone():
+                    UNION ALL SELECT 1 FROM wa_case_sources WHERE case_id=? AND web_hash=?
+                    UNION ALL SELECT 1 FROM wallet_grants g JOIN citizen_sessions s ON s.hash=g.session_hash
+                    WHERE g.token_hash=? AND s.expires>? AND
+                    (g.case_id=? OR g.case_id=(SELECT parent FROM child_tickets WHERE child=?))""",
+                    (digest(token),row["id"],row["id"],row["id"],digest(token),
+                     digest(token),time.time(),row["id"],row["id"])).fetchone():
                 raise HTTPException(404, "Case unavailable.")
 
 
@@ -379,11 +413,25 @@ def read_answers(db,cid):
     row=db.execute("SELECT answers FROM intake_answers WHERE case_id=?",(cid,)).fetchone()
     return [Answer.model_validate(a) for a in json.loads(row[0])] if row else []
 
-def receive(body: Intake, x_case_token: str):
+class WebIntake(Intake):
+    source: Source | None = None
+    share_local_issue: bool = False
+
+class MediaIntake(WebIntake):
+    photo: str | None = Field(default=None,min_length=8,max_length=16777216)
+    recording: Recording | None = None
+
+def receive(body: Intake, x_case_token: str, authorization: str = "", *, channel="api"):
     if body.location_id is not None and body.location_id not in locations():
         raise HTTPException(422, "Unknown LGD location.")
     loc = resolve(body.location_id, body.location)
+    photo,audio=prepare_media(body)
+    signature=fingerprint(body,channel)
     with connection(True) as db:
+        from .accounts import citizen_alias, link_receipt
+        alias = citizen_alias(db, authorization) if authorization else None
+        if getattr(body,"share_local_issue",False) and not alias:
+            raise HTTPException(403,"Sign in to invite local observations.")
         existing = db.execute("SELECT * FROM triage_cases WHERE receipt=?", (str(body.request_id),)).fetchone()
         if existing:
             owner(existing, x_case_token)
@@ -394,6 +442,9 @@ def receive(body: Intake, x_case_token: str):
                 raise HTTPException(409, "This submission key already belongs to another report.")
             cid = existing["id"]
             if read_answers(db,cid)!=body.answers:raise HTTPException(409,"This receipt already contains different clarification answers.")
+            saved=db.execute("SELECT fingerprint FROM intake_sources WHERE case_id=?",(cid,)).fetchone()
+            if saved and saved[0]!=signature or not saved and (photo or audio):
+                raise HTTPException(409,"This receipt already belongs to a different submission.")
         else:
             cid = "TC-"+body.request_id.hex
             incident = "TI-"+cid[3:]
@@ -407,8 +458,12 @@ def receive(body: Intake, x_case_token: str):
                 db.execute("UPDATE triage_cases SET safety=? WHERE id=?",(dump(["other_immediate_danger"]),cid))
             audit(db, cid, "received", "citizen",location_id=loc,emergency=body.emergency,decision={"stage":"received","incident_id":incident},
                   reason="Citizen submitted a new report.")
-    # Receipt is durable before triage. Even a process crash here leaves a retriable case.
-    with connection(True) as db:
+            save_source(db,cid,body,channel,photo,audio,signature)
+            if getattr(body,"share_local_issue",False):
+                db.execute("INSERT INTO local_issues(case_id,id) VALUES(?,?)",(cid,"LI-"+uuid4().hex))
+        if alias:
+            link_receipt(db, cid, alias)
+        # Intake, ownership and the initial safety screen commit before model inference.
         if db.execute("SELECT 1 FROM triage_log WHERE case_id=? AND action='safety_screened'", (cid,)).fetchone():
             return present(row_for(db,cid))
         findings, flags = safety(clarified_text(body.text,body.answers))
@@ -424,11 +479,19 @@ def receive(body: Intake, x_case_token: str):
 
 
 @router.post("/cases")
-def intake(body: Intake, tasks: BackgroundTasks, x_case_token: str = Header(min_length=32,max_length=160)):
-    receipt = receive(body,x_case_token)
+def intake(body: WebIntake, tasks: BackgroundTasks, x_case_token: str = Header(min_length=32,max_length=160),
+           authorization: str = Header(default="")):
+    receipt = receive(body,x_case_token,authorization,channel="web")
     if receipt["stage"] == "received":
         tasks.add_task(start_received,receipt["id"],x_case_token)
     return receipt
+
+@router.post("/cases/with-media")
+def media_intake(body: MediaIntake, tasks: BackgroundTasks, x_case_token: str = Header(min_length=32,max_length=160),
+                 authorization: str = Header(default="")):
+    if not body.photo and not body.recording:
+        raise HTTPException(422,"Select an attachment.")
+    return intake(body,tasks,x_case_token,authorization)
 
 
 async def start_received(cid, token):
@@ -448,10 +511,32 @@ def get_case(cid: str, x_case_token: str = Header(default="")):
 
 
 @router.post("/cases/{cid}/process")
-async def process(cid: str, x_case_token: str = Header(default=""), authorization: str = Header(default=""), *, only_received: bool = False):
+async def retry_analysis(cid: str, x_case_token: str = Header(default=""), authorization: str = Header(default="")):
+    return await process(cid,x_case_token,authorization)
+
+
+async def recover_pending():
+    """Recover interrupted analysis from disk. The lease arbitrates with an owner's retry."""
+    now=time.time()
+    with connection() as db:
+        ids=[r[0] for r in db.execute("""SELECT id FROM triage_cases
+             WHERE (stage='received' AND received<?) OR (stage='processing' AND COALESCE(lease_until,0)<=?)
+             ORDER BY received LIMIT 12""",(now-60,now))]
+    for cid in ids:
+        try:
+            await process(cid,"","",recovering=True)
+        except HTTPException as exc:
+            if exc.status_code!=409:
+                raise
+
+
+async def process(cid: str, x_case_token: str, authorization: str, *, only_received=False, recovering=False):
     with connection(True) as db:
         row = row_for(db, cid)
-        if authorization:
+        if recovering:
+            if row["stage"] not in {"received","processing"}:
+                return present(row)
+        elif authorization:
             scoped(staff(authorization), row)
         else:
             owner(row, x_case_token)
@@ -467,8 +552,9 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
         audit(db, cid, "analysis_started", "system", rule_version=VERSION,previous=row["stage"],decision="processing",
               reason="Analysis lease acquired.")
         content=clarified_text(row["text"],read_answers(db,cid))
+        image=db.execute("SELECT e.jpeg FROM intake_photos p JOIN case_evidence e ON e.id=p.evidence_id WHERE p.case_id=?",(cid,)).fetchone()
         cached=None
-        if only_received:
+        if only_received or recovering:
             preview_row=db.execute("SELECT * FROM intake_previews WHERE id=? AND expires>?",(row["receipt"],time.time())).fetchone()
             received=db.execute("SELECT payload FROM triage_log WHERE case_id=? AND action='received' ORDER BY seq LIMIT 1",(cid,)).fetchone()
             fingerprint=dump([content,row["location_id"],row["location_label"],json.loads(received[0]).get("emergency",False)])
@@ -478,8 +564,15 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
     started = time.perf_counter()
     try:
         from .datasets import channel_exercise
-        run = Run(**{**cached,"decision":Extraction.model_validate(cached["decision"])}) if cached else (await assess(content,row["location_id"],row["location_label"],use_model=False) if channel_exercise.get()
-               else await assess(content,row["location_id"],row["location_label"]))
+        vision=bool(image and os.getenv("TRIVENI_VISION_ENABLED")=="1" and not channel_exercise.get())
+        if vision:
+            run=await assess(content,row["location_id"],row["location_label"],photo=image[0])
+        elif cached:
+            run=Run(**{**cached,"decision":Extraction.model_validate(cached["decision"])})
+        elif channel_exercise.get():
+            run=await assess(content,row["location_id"],row["location_label"],use_model=False)
+        else:
+            run=await assess(content,row["location_id"],row["location_label"])
     except Exception:
         # Preserve the safety floor even if a provider adapter fails unexpectedly.
         d = deterministic(content, row["location_id"], row["location_label"])
@@ -494,6 +587,14 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
         scores,semantic_state=await similarities(row["text"],peers)
     with connection(True) as db:
         current = row_for(db, cid)
+        if image:
+            observations=getattr(d,"observations",[])
+            visual=(cid,"provider_observed" if observations else "provider_failed" if vision else "officer_review",
+                    run.model if vision else None,dump(observations))
+            if current["lease"]==lease:
+                db.execute("INSERT OR REPLACE INTO photo_assessments VALUES(?,?,?,?)",visual)
+            else:
+                db.execute("INSERT OR IGNORE INTO photo_assessments VALUES(?,?,?,?)",visual)
         if current["lease"] != lease:
             db.execute("UPDATE triage_cases SET original=COALESCE(original,?),run_info=COALESCE(run_info,?) WHERE id=?",
                        (d.model_dump_json(),dump(run.audit()),cid))
@@ -509,6 +610,12 @@ async def process(cid: str, x_case_token: str = Header(default=""), authorizatio
         stage = ("fallback_review" if run.fallback else "urgent_review" if d.urgency=="P1" else
                  "manual_review" if d.uncertainty or d.missing_information or candidates else "recommended")
         metadata = run.audit()
+        if image:
+            metadata["photo_state"] = visual[1]
+        place=locations().get(current["location_id"],{}).get("name")
+        metadata["suggested_title"]=(d.category.capitalize()+" issue" if d.category!="other" else "Civic report")+(" · "+place if place else "")
+        metadata["jurisdiction"]=current["location_id"]
+        metadata["next_action"]=("Urgent officer review" if d.urgency=="P1" else "Confirm location and routing" if not d.suggested_department else "Review evidence and confirm assignment")
         decision = d.model_dump_json()
         # An explicitly activated, reviewed example can only recommend a verified local desk.
         # Combine exact jurisdiction and matching asset with the engine's existing category.

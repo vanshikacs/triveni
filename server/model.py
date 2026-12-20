@@ -1,5 +1,6 @@
 """Bounded structured extraction for OpenAI-compatible endpoints. Credentials stay in this process."""
 import asyncio
+import base64
 from dataclasses import dataclass
 import json
 import math
@@ -9,6 +10,8 @@ from urllib.parse import urlsplit
 
 import httpx
 from pydantic import ValidationError
+from pydantic import Field
+from typing import Literal
 from .intelligence import Extraction, VERSION, desks, deterministic, directory
 from .provider_guard import observed, output_limit, unavailable
 
@@ -58,9 +61,23 @@ class Run:
                     fallback=self.fallback, latency_ms=self.latency_ms, estimated_cost_usd=self.cost_usd, attempts=self.attempts,models_used=list(self.models_used))
 
 
-async def assess(text, location_id, label="", *, use_model=True, transport=None):
+class VisualExtraction(Extraction):
+    observations:list[Literal["uneven road surface","visible surface opening","standing water","scattered waste",
+                              "damaged fixture","visible pipe","lighting fixture","waste container","image inconclusive"]]=Field(max_length=5)
+    local_summary:Literal["Possible road surface damage.","Possible waste accumulation.","Possible water infrastructure fault.",
+                          "Possible lighting fixture fault.","Possible power infrastructure fault.","Nature of the issue is uncertain."]
+
+async def assess(text, location_id, label="", *, use_model=True, transport=None, photo=None):
     start = perf_counter()
     base = deterministic(text, location_id, label)
+    if photo and use_model and os.getenv("TRIVENI_VISION_PROVIDER") == "blip_local":
+        from .local_vision import MODEL, assess_pixels
+        try:
+            result = await asyncio.to_thread(assess_pixels, photo, base)
+            error = None
+        except (ImportError, OSError, RuntimeError, ValueError):
+            result, error = base, "offline_vision_unavailable"
+        return Run(result, MODEL, error, round((perf_counter()-start)*1000, 2), 0.0, 1, (MODEL,))
     url, key, model = settings()
     attempts, cost, error = 0, 0.0, None
     decision = base
@@ -79,7 +96,8 @@ async def assess(text, location_id, label="", *, use_model=True, transport=None)
     else:
         eligible = [d["id"] for d in directory()["departments"] if any(
             base.location in directory()["jurisdictions"][scope] for scope in d["jurisdictions"])]
-        schema = Extraction.model_json_schema()
+        shape=VisualExtraction if photo else Extraction
+        schema = shape.model_json_schema()
         fmt = {"type": "json_schema", "json_schema": {"name": "triveni_extraction", "strict": True, "schema": schema}}
         if os.getenv("TRIVENI_LLM_FORMAT") == "json_object":
             fmt = {"type": "json_object"}
@@ -89,9 +107,16 @@ async def assess(text, location_id, label="", *, use_model=True, transport=None)
                 "eligible_departments": {d["id"]: d["issue_categories"] for d in directory()["departments"]
                                          if d["id"] in eligible}}, ensure_ascii=False)}]}
         native = os.getenv("TRIVENI_LLM_PROVIDER") == "anthropic"
+        if photo:
+            payload["messages"][0]["content"]+=" Describe only visible infrastructure using the observation vocabulary. Do not infer addresses, identities, accident history, dimensions or the cause. Separate the citizen's words from image observations. Use image inconclusive when uncertain."
+            encoded=base64.b64encode(photo).decode("ascii")
+            text_part={"type":"text","text":payload["messages"][1]["content"]}
+            image_part=({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":encoded}} if native else
+                        {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+encoded,"detail":"low"}})
+            payload["messages"][1]["content"]=[text_part,image_part]
         if native:
             path, headers = "/messages", {"x-api-key":key, "anthropic-version":"2023-06-01"}
-            payload = {"model":model,"max_tokens":output_limit(),"system":SYSTEM,"messages":[payload["messages"][1]],
+            payload = {"model":model,"max_tokens":output_limit(),"system":payload["messages"][0]["content"],"messages":[payload["messages"][1]],
                        "tools":[{"name":"extract_report","description":"Return the structured report.","input_schema":schema}],
                        "tool_choice":{"type":"tool","name":"extract_report"}}
         else:
@@ -114,9 +139,9 @@ async def assess(text, location_id, label="", *, use_model=True, transport=None)
                         blocks = [b for b in result["content"] if b.get("type")=="tool_use" and b.get("name")=="extract_report"]
                         if len(blocks) != 1:
                             raise ValueError("Expected one extraction")
-                        proposed = Extraction.model_validate(blocks[0]["input"])
+                        proposed = shape.model_validate(blocks[0]["input"])
                     else:
-                        proposed = Extraction.model_validate_json(result["choices"][0]["message"]["content"])
+                        proposed = shape.model_validate_json(result["choices"][0]["message"]["content"])
                     if not all(q and q in text for q in proposed.evidence):
                         raise ValueError("ungrounded evidence")
                     if proposed.location not in {None, base.location}:

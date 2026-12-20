@@ -90,15 +90,19 @@ def write(cid:str,body:Post,authorization:str=Header(default=""),x_case_token:st
             else:
                 try:data=base64.b64decode(media.content,validate=True)
                 except ValueError:raise HTTPException(422,"Invalid recording.")
-                signatures={"audio/webm":data[:4]==bytes.fromhex("1a45dfa3"),"audio/mp4":data[4:8]==b"ftyp",
-                            "audio/ogg":data.startswith(b"OggS"),"audio/wav":data.startswith(b"RIFF") and data[8:12]==b"WAVE"}
-                if not signatures[mime] or len(data)>2*1024*1024:raise HTTPException(422,"Unsupported audio or recording too large.")
+                from .intake_source import valid_audio
+                if not valid_audio(data,mime) or len(data)>2*1024*1024:raise HTTPException(422,"Unsupported audio or recording too large.")
         ref=event(db,cid,actor,kind,body.note)
         if media:db.execute("INSERT INTO communication_media VALUES(?,?,?)",(ref,mime,data))
         if body.request_id:db.execute("INSERT INTO message_receipts VALUES(?,?,?,?,?)",(cid,actor,str(body.request_id),fingerprint,ref))
         desk=(actor.split("/")[1] if actor.startswith("desk/") else actor)
         db.execute("INSERT INTO communication_posts VALUES(?,?,?,?,?,?,NULL)",(ref,row["incident_id"],body.channel,state,None,desk))
         audit(db,cid,kind,actor,decision={"channel":body.channel,"state":state},evidence_refs=[f"event:{ref}"])
+        if actor=="citizen" and body.channel=="private":
+            last=db.execute("""SELECT kind FROM case_events WHERE case_id=? AND id<? AND
+                kind IN ('clarification_requested','message') ORDER BY id DESC LIMIT 1""",(cid,ref)).fetchone()
+            if last and last[0]=="clarification_requested":
+                audit(db,cid,"clarification_received",actor,evidence_refs=[f"event:{ref}"])
         if body.channel=="official":
             for member in db.execute("SELECT id FROM triage_cases WHERE incident_id=? AND id!=?",(row["incident_id"],cid)):
                 # The thread already shares the original post. Each receipt needs its own notice and timeline entry.

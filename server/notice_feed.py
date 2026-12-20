@@ -43,7 +43,9 @@ def desk_notices(authorization:str=Header(default="")):
     actor=staff(authorization)
     with connection() as db:
         last=cursor(db,actor,"desk");items=[];unread=0
-        for row in db.execute("SELECT id,case_id,department,event,created,state,ack FROM notification_outbox ORDER BY id DESC"):
+        for row in db.execute("""SELECT n.id,n.case_id,n.department,n.event,n.created,n.state,n.ack,
+                json_extract(c.current,'$.category') category, json_extract(c.current,'$.urgency') urgency,c.stage
+                FROM notification_outbox n JOIN triage_cases c ON c.id=n.case_id ORDER BY n.id DESC"""):
             if not can_read(db,actor,row):continue
             unread+=int(row["id"]>last)
             if len(items)<100:items.append(dict(row,read=row["id"]<=last))

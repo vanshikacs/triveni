@@ -120,7 +120,9 @@ def ticket_detail(db,row,*,staff_view=False):
                  "reported_people":affected_count(row["text"]),"observations":reports(row["text"]),
                  "classification_confidence":None,"safety_reasons":record["safety"]}
     credits=[dict(r) for r in db.execute("SELECT kind,points,at FROM case_credits WHERE case_id=? ORDER BY at",(cid,))] if assignment["status"]=="verified" else []
-    return dict(case=record,credits=credits,credibility=credibility,case_status=individual,original_text=row["text"],location=row["location_label"],work=assignment,
+    identity=db.execute("""SELECT i.reference FROM citizen_identity i JOIN citizen_wallet w USING(alias)
+                           WHERE w.case_id=coalesce((SELECT parent FROM child_tickets WHERE child=?),?)""",(cid,cid)).fetchone() if staff_view else None
+    return dict(case=record,reporter_reference=identity[0] if identity else None,credits=credits,credibility=credibility,case_status=individual,original_text=row["text"],location=row["location_label"],work=assignment,
                 timeline=events,evidence=[dict(e) for e in ev],
                 feedback=votes,recognition=dict(rec) if rec else None)
 
@@ -141,18 +143,21 @@ def timeline(cid:str,authorization:str=Header(default=""),x_case_token:str=Heade
         from .cases import read_answers
         data["required_work"]=[dict(r) for r in db.execute("SELECT a.department,r.due,r.state FROM required_assistance r JOIN assistance a ON a.id=r.request_id WHERE a.incident_id=?",(row["incident_id"],))]
         data["intake_answers"]=[a.model_dump() for a in read_answers(db,cid)]
+        source=db.execute("""SELECT channel,method,preferred_language,location_source,original_transcript,audio_event
+            FROM intake_sources WHERE case_id=?""",(cid,)).fetchone()
+        data["intake_source"]=dict(source) if source else None
         return data
 
 
-def clean_photo(value):
+def clean_photo(value,*,max_bytes=2*1024*1024,max_pixels=8_000_000):
     if not value:
         return None
     try:
         raw = base64.b64decode(value,validate=True)
-        if len(raw)>2*1024*1024:
+        if len(raw)>max_bytes:
             raise ValueError()
         with Image.open(io.BytesIO(raw),formats=("JPEG","PNG")) as image:
-            if image.width*image.height>8_000_000 or getattr(image,"is_animated",False):
+            if image.width*image.height>max_pixels or getattr(image,"is_animated",False):
                 raise ValueError()
             image.thumbnail((1500,1500))
             clean = ImageOps.exif_transpose(image).convert("RGB")
@@ -160,7 +165,7 @@ def clean_photo(value):
             clean.save(buffer,format="JPEG",quality=80)
             return buffer.getvalue()
     except (ValueError,OSError,binascii.Error,UnidentifiedImageError,Image.DecompressionBombError) as exc:
-        raise HTTPException(422,"Choose a single JPEG or PNG up to 2 MiB and 8 megapixels.") from exc
+        raise HTTPException(422,f"Choose a single JPEG or PNG up to {max_bytes//1048576} MiB and {max_pixels//1000000} megapixels.") from exc
 
 
 @router.post("/cases/{cid}/evidence")
@@ -170,30 +175,34 @@ def upload(cid:str,body:Evidence,authorization:str=Header(default=""),x_case_tok
     photo=clean_photo(body.image)
     with connection(True) as db:
         actor=authorize(row_for(db,cid),authorization,x_case_token)
-        eid="EV-"+(uuid5(body.upload_id,cid+actor).hex if body.upload_id else uuid4().hex)
-        existing=db.execute("SELECT caption,jpeg FROM case_evidence WHERE id=? AND case_id=?",(eid,cid)).fetchone()
-        if existing:
-            if existing["caption"]!=body.caption or existing["jpeg"]!=photo:
-                raise HTTPException(409,"This upload receipt belongs to different evidence.")
-            return {"id":eid}
-        if db.execute("SELECT count(*) FROM case_evidence WHERE case_id=?",(cid,)).fetchone()[0]>=24:
-            raise HTTPException(409,"Evidence limit reached for this case.")
-        db.execute("INSERT INTO case_evidence(id,case_id,at,actor,caption,jpeg) VALUES(?,?,?,?,?,?)",
-                   (eid,cid,time.time(),actor,body.caption,photo))
-        if photo:
-            from hashlib import sha256
-            db.execute("INSERT INTO image_fingerprints VALUES(?,?,?)",(eid,cid,sha256(photo).hexdigest()))
-        audit(db,cid,"evidence_added",actor,evidence_refs=[eid],decision=eid,reason="Case evidence submitted.")
-        if actor=="citizen":
-            row=row_for(db,cid)
-            raise_signal(db,row,body.caption,actor)
-            category=json.loads(row["current"] or "{}").get("category")
-            if category and row["location_id"]:
-                proposals=link_candidates(db,row,category)
-                if proposals!=json.loads(row["candidates"]):
-                    db.execute("UPDATE triage_cases SET candidates=?,revision=revision+1 WHERE id=?",(dump(proposals),cid))
-                    audit(db,cid,"links_updated","rules",candidates=proposals,evidence_refs=[eid],reason="Citizen evidence updated.")
+        return save_evidence(db,cid,actor,body,photo)
+
+
+def save_evidence(db,cid,actor,body,photo):
+    eid="EV-"+(uuid5(body.upload_id,cid+actor).hex if body.upload_id else uuid4().hex)
+    existing=db.execute("SELECT caption,jpeg FROM case_evidence WHERE id=? AND case_id=?",(eid,cid)).fetchone()
+    if existing:
+        if existing["caption"]!=body.caption or existing["jpeg"]!=photo:
+            raise HTTPException(409,"This upload receipt belongs to different evidence.")
         return {"id":eid}
+    if db.execute("SELECT count(*) FROM case_evidence WHERE case_id=?",(cid,)).fetchone()[0]>=24:
+        raise HTTPException(409,"Evidence limit reached for this case.")
+    db.execute("INSERT INTO case_evidence(id,case_id,at,actor,caption,jpeg) VALUES(?,?,?,?,?,?)",
+               (eid,cid,time.time(),actor,body.caption,photo))
+    if photo:
+        from hashlib import sha256
+        db.execute("INSERT INTO image_fingerprints VALUES(?,?,?)",(eid,cid,sha256(photo).hexdigest()))
+    audit(db,cid,"evidence_added",actor,evidence_refs=[eid],decision=eid,reason="Case evidence submitted.")
+    if actor=="citizen":
+        row=row_for(db,cid)
+        raise_signal(db,row,body.caption,actor)
+        category=json.loads(row["current"] or "{}").get("category")
+        if category and row["location_id"]:
+            proposals=link_candidates(db,row,category)
+            if proposals!=json.loads(row["candidates"]):
+                db.execute("UPDATE triage_cases SET candidates=?,revision=revision+1 WHERE id=?",(dump(proposals),cid))
+                audit(db,cid,"links_updated","rules",candidates=proposals,evidence_refs=[eid],reason="Citizen evidence updated.")
+    return {"id":eid}
 
 
 @router.get("/cases/{cid}/evidence/{eid}")

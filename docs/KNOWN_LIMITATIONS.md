@@ -1,5 +1,7 @@
 # Known limitations and release decisions
 
+This earlier release snapshot predates the account, media, recovery and channel work. Use the [current pilot assessment](PILOT.md) for present limitations.
+
 **Hackathon scope.** The local end-to-end workflow is demonstrable with synthetic cases, reviewed routing, actual database writes and explicit rules fallback. Public deployment with real citizens remains blocked by the controls and integrations below.
 
 | Priority for a public pilot | Area | Remaining limitation or dependency |

@@ -70,13 +70,16 @@ async def run():
              "TRIVENI_OFFICER_TOKEN":secrets.token_urlsafe(32),"TRIVENI_REVIEWER_TOKEN":secrets.token_urlsafe(32),
              "TRIVENI_LLM_API_KEY":"","OPENAI_API_KEY":"","ANTHROPIC_API_KEY":""}
         staff={"Authorization":"Bearer "+env["TRIVENI_REVIEWER_TOKEN"]}
+        account={"alias":"restart_test","password":secrets.token_urlsafe(28)}
         owner={"X-Case-Token":secrets.token_urlsafe(32)}
         body={"text":"Water pipe is leaking beside the library.","location_id":"municipal_corporation-249234"}
         report={"waves":[]}
         with service(env) as (url,pid):
             async with httpx.AsyncClient(base_url=url+"/api", timeout=25,trust_env=False,
                                          limits=httpx.Limits(max_connections=100)) as client:
-                first=await client.post("/cases",headers=owner,json={**body,"request_id":str(uuid4())})
+                (await client.post("/citizen/register",json=account)).raise_for_status()
+                session=(await client.post("/citizen/login",json=account)).raise_for_status().json()["token"]
+                first=await client.post("/cases",headers={**owner,"Authorization":"Bearer "+session},json={**body,"request_id":str(uuid4())})
                 first.raise_for_status()
                 cid=first.json()["id"]
                 for users in (10,25,50,100):
@@ -109,6 +112,10 @@ async def run():
                         break
                     await asyncio.sleep(.1)
                 assert not pending
+                (await client.post("/officer/cases/"+cid+"/action",headers=staff,json={
+                    "action":"assign","revision":0,"assignee":"Exercise officer","note":"Repair inspection assigned."})).raise_for_status()
+                (await client.post("/cases/"+cid+"/communications",headers=owner,json={
+                    "channel":"private","note":"The library pipe still needs inspection."})).raise_for_status()
                 report["server_peak_rss_mib"]=peak_memory(pid)
         with closing(sqlite3.connect(db)) as con:
             latency=[r[0] for r in con.execute("SELECT json_extract(run_info,'$.latency_ms') FROM triage_cases")]
@@ -122,7 +129,17 @@ async def run():
                 times.append(1000*(time.perf_counter()-start))
             report["indexed_case_lookup"]=summary(times)
             report["query_plan"]=con.execute("EXPLAIN QUERY PLAN SELECT stage FROM triage_cases WHERE id=?",(cid,)).fetchone()[-1]
+        def check_account(client):
+            tickets=client.post("/citizen/login",json=account).raise_for_status().json()["receipts"]
+            assert len(tickets)==1
+            auth={"X-Case-Token":tickets[0]["token"]}
+            detail=client.get("/cases/"+cid+"/timeline",headers=auth).raise_for_status().json()
+            assert detail["work"]["assignee"]=="Exercise officer"
+            assert any(e["kind"]=="officer_assigned" for e in detail["timeline"])
+            thread=client.get("/cases/"+cid+"/communications",headers=auth).raise_for_status().json()
+            assert any(e["note"]=="The library pipe still needs inspection." for e in thread["channels"]["private"])
         with service(env) as (url,_),httpx.Client(base_url=url+"/api",trust_env=False) as client:
+            check_account(client)
             assert client.get("/cases/"+cid+"/timeline",headers=owner).json()["case"]["id"]==cid
             assert client.get("/officer/session",headers=staff).json()["role"]=="reviewer"
             assert client.get("/state",headers=staff).json()["complaints"]==report["rows"]
@@ -132,6 +149,7 @@ async def run():
             src.backup(dst)
             assert dst.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
         with service({**env,"TRIVENI_DATA_DB":str(restored)}) as (url,_),httpx.Client(base_url=url+"/api",trust_env=False) as client:
+            check_account(client)
             assert client.get("/cases/"+cid+"/timeline",headers=owner).json()["case"]["id"]==cid
             assert client.get("/state",headers=staff).json()["complaints"]==report["rows"]
             assert client.get("/officer/cases/"+cid+"/audit",headers=staff).json()[0]["action"]=="received"

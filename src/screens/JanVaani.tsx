@@ -15,6 +15,7 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
   const [clip, setClip] = useState<Blob | null>(null),
     [href, setHref] = useState(''),
     [running, setRunning] = useState(false),
+    [recordError,setRecordError] = useState(''),
     [consent, setConsent] = useState(false);
   const rec = useRef<MediaRecorder | null>(null),
     stream = useRef<MediaStream | null>(null),
@@ -43,9 +44,12 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
   async function record() {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)
       throw Error('Recording unavailable. Upload a short audio clip or type the report.');
+    setRecordError('');setConsent(false);
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.current = s;
-    const recorder = new MediaRecorder(s);
+    let recorder: MediaRecorder;
+    try { recorder = new MediaRecorder(s); }
+    catch { s.getTracks().forEach(t=>t.stop()); throw Error('Recording could not start. Upload an audio file or type your report.'); }
     rec.current = recorder;
     const chunks: Blob[] = [];
     recorder.ondataavailable = (e) => {
@@ -57,7 +61,12 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
       s.getTracks().forEach((t) => t.stop());
       setRunning(false);
     };
-    recorder.start();
+    recorder.onerror=()=>{
+      clearTimeout(timer.current);s.getTracks().forEach(t=>t.stop());setRunning(false);
+      recorder.onstop=null;setRecordError('Recording failed. Check microphone permission and retry.');
+    };
+    try {recorder.start();}
+    catch {s.getTracks().forEach(t=>t.stop());throw Error('Microphone recording could not start.');}
     setRunning(true);
     timer.current = setTimeout(() => {
       if (recorder.state !== 'inactive') recorder.stop();
@@ -103,7 +112,7 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
       {href && (
         <>
           <audio controls src={href} />
-          {onAttach&&<button type="button" className="quiet-btn" onClick={()=>clip&&onAttach(clip)}>Attach recording</button>}{onText&&<>
+          {onAttach&&<button type="button" className="quiet-btn" onClick={()=>{if(clip&&clip.size<=2*1024*1024){onAttach(clip);setRecordError('');}else setRecordError('Select a recording up to 2 MiB.');}}>Attach recording</button>}{onText&&<>
           <label>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Send
             this clip to the configured transcription provider.
@@ -118,7 +127,7 @@ export function AudioCapture({ onText,onAttach }: { onText?: (t: string) => void
           </button></>}
         </>
       )}
-      {task.error && <p role="alert">{task.error}</p>}
+      {(recordError||task.error) && <p role="alert">{recordError||task.error}</p>}
     </div>
   );
 }

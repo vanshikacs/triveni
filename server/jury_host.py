@@ -88,7 +88,9 @@ async def index(request:Request):
 def index_alias():
     return RedirectResponse(PREFIX+"/")
 
-@router.api_route("/api/{path:path}",methods=["GET","POST","HEAD"])
+@router.get("/api/{path:path}",operation_id="jury_proxy_get")
+@router.post("/api/{path:path}",operation_id="jury_proxy_post")
+@router.head("/api/{path:path}",operation_id="jury_proxy_head")
 async def proxy(path:str,request:Request):
     await authorize(request)
     if request.method=="POST" and (request.headers.get("sec-fetch-site")=="cross-site" or

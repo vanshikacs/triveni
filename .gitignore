@@ -12,3 +12,8 @@ server/triveni-fixtures.sqlite3*
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+presenter-accounts.json
+railway-private.json
+release/
+presenter.lock
+baseline.pending

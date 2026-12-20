@@ -1,5 +1,7 @@
 # TRIVENI product completion
 
+The current release matrix, test results and external dependencies are in the [pilot evaluation](docs/PILOT.md). The entries below document earlier releases.
+
 ## VERA screenshot integration · 8 December 2026
 
 The release began at commit `02b34258516e` with a clean working tree and a verified full-history backup. The citizen home has a direct entry to the fictional VERA preview. Staff sign-in opens the same layout with scoped records. The nine screenshot destinations are available from the persistent sidebar. Existing case management, state oversight and RELAY remain accessible from More workspaces.

@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 export interface Decision {
   category: string; urgency: string; suggested_department: string | null; summary?: string; clarification_question?:string | null;
   reported_position?:{lat:number;lon:number;accuracy_m:number|null}|null;
+  observations?:string[];
   emergency_indicators?: string[]; missing_information?: string[]; uncertainty?: string[]; evidence?: string[];
 }
 export interface LiveCase {
   id: string; received:number; stage: string; revision: number; safety: string[]; incident_id: string; location_id: string | null;
   current: Decision | null; original?: Decision | null; text?: string; location_label?: string;
   emergency_desks?: string[]; candidates?: {incident_id: string; shared_features: string[]; evidence_ref: string}[];
-  run_info: {fallback: string | null; latency_ms: number; estimated_cost_usd: number | null; model_version: string | null} | null;
+  run_info: {fallback: string | null; latency_ms: number; estimated_cost_usd: number | null; model_version: string | null;suggested_title?:string;next_action?:string;photo_state?:string} | null;
 }
 export const api = hostedJury ? '/jury-workspace/api' : (import.meta.env.VITE_TRIVENI_API || '/api').replace(/\/$/, '');
 export async function request<T>(path: string, headers: Record<string,string>, body?: unknown,signal?:AbortSignal): Promise<T> {
@@ -23,8 +24,19 @@ export async function request<T>(path: string, headers: Record<string,string>, b
     });
     if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Service unavailable. Retry after reconnecting.');
     const data=await response.json();
-    if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'The service could not accept this request.');
-    if(body!==undefined&&(path==='/cases'||/\/(action|decision|message|feedback|interpret)$/.test(path)))
+    if(!response.ok){
+      if(response.status===403&&path.startsWith('/live/staff'))window.dispatchEvent(new Event('triveni-staff-expired'));
+      const citizenSession=workspaceSession.getItem('triveni-citizen-session');
+      if(response.status===403 && citizenSession && headers.Authorization==='Bearer '+citizenSession &&
+          (path.startsWith('/citizen/')||path.startsWith('/live/citizen')||path==='/cases'||path==='/cases/with-media')){
+        workspaceSession.removeItem('triveni-citizen-session');
+        workspaceSession.setItem('triveni-account-expired','1');
+        restoreWallet([]);
+        window.dispatchEvent(new Event('triveni-account'));
+      }
+      throw new Error(typeof data.detail==='string'?data.detail:'The service could not accept this request.');
+    }
+    if(body!==undefined&&/\/(action|decision|message|feedback|interpret|communications)$/.test(path))
       window.dispatchEvent(new Event('triveni-record-updated'));
     return data;
   } catch(error){
@@ -33,7 +45,57 @@ export async function request<T>(path: string, headers: Record<string,string>, b
   } finally {window.clearTimeout(timeout);signal?.removeEventListener("abort",cancel);}
 }
 
-export type Ticket = { request_id: string; token: string };
+export type Ticket = { request_id: string; token: string; account?: boolean };
+export const citizenToken=()=>workspaceSession.getItem('triveni-citizen-session')||'';
+export function useRecordRefresh(refresh:React.Dispatch<React.SetStateAction<number>>){
+  useEffect(()=>{const change=()=>refresh(n=>n+1);window.addEventListener('triveni-record-updated',change);
+    return()=>window.removeEventListener('triveni-record-updated',change);},[refresh]);
+}
+
+export function useLiveUpdates(staffToken?:string){
+  const [account,setAccount]=useState(citizenToken);
+  useEffect(()=>{const changed=()=>setAccount(citizenToken());window.addEventListener('triveni-account',changed);
+    return()=>window.removeEventListener('triveni-account',changed);},[]);
+  useEffect(()=>{
+    const token=staffToken||account;if(!token)return;
+    let cursor='',timer=0;
+    const abort=new AbortController();
+    const refresh=()=>window.dispatchEvent(new Event('triveni-record-updated'));
+    const poll=async()=>{
+      let delay=100;
+      try{
+        const result=await request<{cursor:string}>('/live/'+(staffToken?'staff':'citizen')+'?after='+cursor,{Authorization:'Bearer '+token},undefined,abort.signal);
+        if(!abort.signal.aborted&&cursor!==result.cursor){cursor=result.cursor;refresh();}
+      }catch{delay=8000;if(!abort.signal.aborted)refresh();}
+      if(!abort.signal.aborted)timer=window.setTimeout(poll,delay);
+    };
+    void poll();window.addEventListener('online',refresh);window.addEventListener('focus',refresh);
+    return()=>{abort.abort();clearTimeout(timer);window.removeEventListener('online',refresh);window.removeEventListener('focus',refresh);};
+  },[staffToken,account]);
+}
+
+function uploadCase(body:unknown,headers:Record<string,string>,progress:(n:number)=>void):Promise<LiveCase>{
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST',api+'/cases/with-media');xhr.timeout=90000;
+    xhr.setRequestHeader('Content-Type','application/json');Object.entries(headers).forEach(([key,v])=>xhr.setRequestHeader(key,v));
+    xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.round(100*e.loaded/e.total));};
+    xhr.onerror=xhr.ontimeout=()=>reject(new Error('Upload interrupted. Reconnect and retry this receipt.'));
+    xhr.onload=()=>{
+      try{
+        const result=JSON.parse(xhr.responseText);
+        if(xhr.status<200||xhr.status>=300)throw new Error(typeof result.detail==='string'?result.detail:'Photo upload was declined.');
+        resolve(result);
+      }catch(e){reject(e);}
+    };
+    xhr.send(JSON.stringify(body));
+  });
+}
+type IntakeSubmission = {
+  text:string; location:string; location_id:string|null; emergency:boolean; answers:{key:string;value:string}[];
+  preferred_language:string; share_local_issue?:boolean; source:{method:string; location_source:string; original_transcript:string|null};
+};
+export type IntakeMedia = {photo?:string;recording?:{mime:string;content:string}};
 const ticketKey = 'triveni-current-receipt-v2';
 export const pathFor = (t: Ticket) => '/cases/TC-' + t.request_id.replaceAll('-', '');
 export const headersFor = (t: Ticket) => ({'X-Case-Token': t.token});
@@ -43,6 +105,17 @@ export function receipts(): Ticket[] {
 }
 export function remember(t: Ticket) {
   workspaceSession.setItem(archiveKey,JSON.stringify([t,...receipts().filter(x=>x.request_id!==t.request_id)]));
+}
+export function restoreWallet(recovered: Ticket[]) {
+  const originals = receipts().filter(t => !t.account);
+  const saved = new Set(originals.map(t => t.request_id));
+  const next=JSON.stringify([
+    ...originals, ...recovered.filter(t=>!saved.has(t.request_id)).map(t=>({...t,account:true})),
+  ]);
+  if(workspaceSession.getItem(archiveKey)!==next){
+    workspaceSession.setItem(archiveKey,next);
+    window.dispatchEvent(new Event('triveni-wallet-updated'));
+  }
 }
 export function startNewIntake(){
   try {
@@ -59,6 +132,7 @@ export function useReceipt(enabled: boolean) {
   const [record,setRecord] = useState<LiveCase | null>(null);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
+  const [progress,setProgress]=useState<number|null>(null);
   const lock = useRef(false);
   const active = useRef(true);
   useEffect(() => {
@@ -82,14 +156,23 @@ export function useReceipt(enabled: boolean) {
     const r = await request<LiveCase>(pathFor(t)+'/process',headersFor(t),{});
     if(active.current) setRecord(r);
   }
-  return {record, busy, error, ticket,
-    submit: (text: string, location: string, location_id: string | null, attach?: (t:Ticket)=>Promise<void>, emergency=false,previewTicket?:Ticket,answers?:{key:string;value:string}[],preferred_language?:string) => run(async () => {
+  return {record, busy, error, ticket,progress,
+    submit: (body:IntakeSubmission, previewTicket?:Ticket, media?:()=>Promise<IntakeMedia>) => run(async () => {
+      if(workspaceSession.getItem('triveni-account-expired'))throw new Error('Your session expired. Open My Profile to sign in or continue as a guest, then retry.');
+      const attachments=media ? await media() : {};
       const t = ticket ?? previewTicket ?? {request_id:crypto.randomUUID(), token:crypto.randomUUID()+crypto.randomUUID()};
       workspaceSession.setItem(ticketKey,JSON.stringify(t)); setTicket(t);
-      const r = await request<LiveCase>('/cases',headersFor(t),{request_id:t.request_id,text,location,location_id,emergency,answers,preferred_language});
+      const session = workspaceSession.getItem('triveni-citizen-session');
+      const headers:Record<string,string> = headersFor(t);
+      if (session) headers.Authorization = 'Bearer '+session;
+      const payload={...body,...attachments,request_id:t.request_id};
+      if(media)setProgress(0);
+      let r:LiveCase;
+      try{r=media?await uploadCase(payload,headers,setProgress):await request<LiveCase>('/cases',headers,payload);}
+      finally{setProgress(null);}
       remember(t);
+      window.dispatchEvent(new Event('triveni-record-updated'));
       if(active.current) setRecord(r);
-      if(attach) await attach(t);
       let next=r;
       for (let i=0; active.current && ['received','processing'].includes(next.stage) && i<45; i++) {
         await new Promise(resolve=>setTimeout(resolve,550));

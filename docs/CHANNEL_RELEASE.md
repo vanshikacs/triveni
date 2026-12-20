@@ -1,6 +1,8 @@
 # Chat / JanVaani and department reports
 
-## Local jury walkthrough
+For the current five cases, receipt IDs and Railway presenter sign-in, see the [jury recording guide](../JURY_DEMO.md).
+
+## Earlier local channel walkthrough (v1)
 
 Run these commands from the repository root in PowerShell. The seed creates a private, loopback-only workspace with five featured incidents, the existing twelve related reports and the separate nearby incident. The same path reuses the recording and preserves subsequent changes. The launcher removes provider credentials from its process. Keep its directory private because it contains synthetic account credentials.
 

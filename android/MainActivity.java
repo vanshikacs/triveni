@@ -1,0 +1,79 @@
+package app.shecodes.triveni;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.widget.EditText;
+import java.util.Locale;
+
+/** The user's browser owns camera, location, Web Push, site permissions and service workers. */
+public final class MainActivity extends Activity {
+    private static final String PUBLIC = "https://triveni-production.up.railway.app/";
+    private boolean browserOpen;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        browserOpen = state != null && state.getBoolean("browserOpen");
+        if (!browserOpen) choose();
+    }
+
+    private void choose() {
+        String origin = getPreferences(MODE_PRIVATE).getString("origin", PUBLIC);
+        new AlertDialog.Builder(this).setTitle("TRIVENI AI")
+            .setMessage("Open citizen services at\n" + origin)
+            .setPositiveButton("Open services", (dialog, which) -> open(origin))
+            .setNeutralButton("Presentation server", (dialog, which) -> configure())
+            .setNegativeButton("Close", (dialog, which) -> finish())
+            .setOnCancelListener(dialog -> finish()).show();
+    }
+
+    private void configure() {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint("https://…up.railway.app");
+        AlertDialog form = new AlertDialog.Builder(this).setTitle("Team presentation server")
+            .setMessage("Enter the Railway HTTPS origin provided by your presenter. Both phones and the officer must use this same address.")
+            .setView(input).setPositiveButton("Use server", null)
+            .setNegativeButton("Back", (dialog, which) -> choose())
+            .setOnCancelListener(dialog -> choose()).create();
+        form.show();
+        form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String typed = input.getText().toString().trim().toLowerCase(Locale.ROOT);
+            if (!typed.matches("https://[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\\.up\\.railway\\.app/?")) {
+                input.setError("Enter a complete Railway HTTPS origin without a path."); return;
+            }
+            String origin = typed.endsWith("/") ? typed : typed + "/";
+            getPreferences(MODE_PRIVATE).edit().putString("origin", origin).apply();
+            form.dismiss(); choose();
+        });
+    }
+
+    private void open(String origin) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(origin));
+        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+        Bundle options = new Bundle();
+        options.putBinder("android.support.customtabs.extra.SESSION", null);
+        options.putInt("android.support.customtabs.extra.TOOLBAR_COLOR", Color.rgb(128, 0, 32));
+        options.putInt("android.support.customtabs.extra.TITLE_VISIBILITY", 1);
+        intent.putExtras(options);
+        try { startActivityForResult(intent, 1); browserOpen = true; }
+        catch (ActivityNotFoundException unavailable) {
+            new AlertDialog.Builder(this).setTitle("Browser required").setMessage("Enable a browser to open TRIVENI.")
+                .setPositiveButton("Back", (dialog, which) -> choose()).setOnCancelListener(dialog -> finish()).show();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state); state.putBoolean("browserOpen", browserOpen);
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == 1) finish();
+    }
+}

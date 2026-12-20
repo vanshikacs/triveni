@@ -1,5 +1,7 @@
 # Deployment
 
+The current Railway health check uses `/api/ready` for writable storage at schema version 18. `/api/health` remains available for connectivity. The pilot adds account recovery, private intake media, staff profile reconciliation and interrupted-analysis recovery. Back up the SQLite file consistently before an upgrade. Run the recovery drill against a separate volume before enabling real intake. [Pilot deployment and rollback](docs/PILOT.md)
+
 ## VERA and JanVaani configuration
 
 Run `npm run build`, set `TRIVENI_SERVE_WEB=1` and start the existing FastAPI entrypoint. Keep the SQLite parent directory on the service volume. Migration 006 is additive. The disposable channel exercise database lives alongside the canonical database. Preserve a consistent SQLite backup before a service upgrade. Start a single application process for the prototype.
@@ -39,3 +41,4 @@ For an existing deployment, use the same service, environment, public domain and
 Confirm a 200 HTML response for /, JSON with ok=true at /api/health, a JSON object at /api/recognition, an aggregate JSON response at /api/impact and a 403 without staff credentials at /api/officer/incidents. Open Jan Samman from a phone-width browser. Compare counts and recover an authorized pre-existing receipt after a restart. Use the private jury for smoke exercises. On failed verification restore the previous service release and configuration. Restore a backup only under separate authorization after accounting for any newer writes. [Existing backup and recovery procedure](docs/DEPLOYMENT.md)
 
 Set distinct private staff credentials, exact allowed origins and optional provider settings through Railway variables. Backend extraction needs TRIVENI_LLM_API_KEY (or the appropriate native key) and the model. Media needs AGORA_APP_ID and AGORA_APP_CERTIFICATE. Voice agents additionally need AGORA_CUSTOMER_ID, AGORA_CUSTOMER_SECRET and AGORA_INTERPRETER_AGENT_ID. Blank optional values activate the documented fallback. [Configuration reference](.env.example)
+For the synthetic three-device rehearsal, use the [dedicated launcher, HTTPS setup and preflight](docs/THREE_DEVICE.md#launch-and-access). The deployment needs the updated Python requirements and the same production frontend build as the API. Back up the volume before applying migrations 019 and 020. For a schema rollback, restore the matching pre-upgrade backup and application revision together.

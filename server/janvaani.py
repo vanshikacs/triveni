@@ -92,7 +92,7 @@ async def conversation(channel,who,key,message,event_id):
         context=db.execute("SELECT * FROM channel_context WHERE handle=?",(handle,)).fetchone()
         clarification=db.execute("SELECT answers,original FROM wa_questions WHERE handle=?",(handle,)).fetchone()
     receipt=receive(Intake(request_id=rid,text=draft,answers=json.loads(clarification[0]) if clarification else [],
-                           location=context["location"] if context and context["location"] else draft[:300]),owner_key)
+                           location=context["location"] if context and context["location"] else draft[:300]),owner_key,channel=channel)
     cid=receipt["id"]
     with connection(True) as db:
         if db.execute("UPDATE channel_sessions SET state='registered',draft='',case_id=?,updated=? WHERE handle=? AND state=?",
