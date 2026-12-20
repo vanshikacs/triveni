@@ -2,15 +2,15 @@
 
 ## Verified deployment
 
-On 20 December 2026, Railway served PR #8's merge commit `e8e52c79d7b598b3ed36afa5475f74427026629f`. GitHub main and the release API agreed. The served HTML matched SHA-256 `feefd0e55d843a5f5a2e204eb66339fcdf4fa66147bf96a544b418ca03c4020b`. The protected PIN tenant is a subsequent change. Check its actual activation before distributing phone links. [Production](https://triveni-production.up.railway.app/) · [Public release identity](https://triveni-production.up.railway.app/api/release)
+On 20 December 2026, Railway served v1.2 at application commit `667db93aa22945b46853139d6706b73499ba44c2`. The release API and served HTML agreed on SHA-256 `3c961bb83e050b92e4475ef724b160b54d8d117b8b2bb67c24b3aa3ed849cd2c`. Both phone accounts and the central officer use the protected presentation workspace. [Officer desk](https://triveni-production.up.railway.app/presentation/#desk) · [Public release identity](https://triveni-production.up.railway.app/api/release)
 
-| Live check | Observation on PR #8 |
+| Live check | Observation on v1.2 |
 |---|---|
 | Website and API | Community and staff sign-in rendered over HTTPS. API 2.0 advertised photo intake, both login routes, community contributions, Web Push enrollment, staff notices, live cursors and restricted receipt tracing. The entry bundle used the deployed origin for API requests. |
-| Database | Readiness passed. An authorized overview returned SQLite schema 21, two attachment tables, zero stored photos and zero stored audio. The authorized staff live cursor opened and could be polled again. Production restart and new-media persistence await an isolated live case. |
-| Integrations | Text AI configured for `gpt-4o-mini`. Visual assessment set to officer review. Web Push, email and video unconfigured. WhatsApp in sandbox mode. |
-| Presentation tenant | `/presentation/` returned 404 on PR #8. Its public sign-off requires the subsequent code, the private service variables and a successful tenant preflight. |
-| APK | Version 1.1, code 2, package `app.shecodes.triveni`. The signed DEX contains the production HTTPS origin. APK v2/v3 signatures verified. SHA-256 `0b23832c7a5464bda136e847b9badde558bc5256d06f8cfdcdffdb59f8193c69`. The native launcher opens the live website, including its new **Open protected presentation workspace** link once enabled. |
+| Database | Readiness and the staff event feed passed. The protected database trace found four distinct account-linked cases, three community contributions and both officer acceptances. The stored road photograph matched the original uploaded bytes. |
+| Integrations | The public service reports a configured text provider, officer review for photographs, and sandbox WhatsApp. The protected tenant delivered Web Push to two enrolled Chrome profiles. Android lock-screen delivery still needs handset evidence. |
+| Presentation tenant | The gate challenged fresh browsers. The central PIN opened the protected intake desk. The central staff session was denied operational staff access and the tenant administrator overview. |
+| APK | The signed v1.2 APK installed on an Android 15 emulator and opened the protected Railway URL. Physical handset acceptance is pending. |
 
 ## Android 1.2 and central intake
 
@@ -28,7 +28,7 @@ Public guest reports remain accessible through their private receipts and author
 
 ## Activate the protected tenant
 
-The production tenant was activated on 20 December 2026. Its HTTPS preflight authenticated both citizens, the roads officer and the separate administrator. Schema 21, the citizen and staff event feeds and tenant Web Push configuration passed. Chrome opened the roads queue after the presenter gate and PIN sign-in. The steps below document provisioning and verification for operators. On the configured service, presenters can go directly to the [officer desk](https://triveni-production.up.railway.app/presentation/#desk).
+The HTTPS preflight authenticated both citizens, the central officer and the separate administrator. Schema 21, the citizen and staff event feeds and tenant Web Push configuration passed. Open the configured desk directly for the presentation. The provisioning steps below are for operators setting up an environment. [Officer desk](https://triveni-production.up.railway.app/presentation/#desk)
 
 1. Deploy the reviewed protected-presentation revision to the existing Railway service. Retain its existing database path, persistent volume and replica count. No production migration, reset or volume initialization is needed for the PIN feature.
 2. Privately open `%TEMP%\triveni-up-rise-presenter\presentation-private.json` on the presenter laptop. Import its four keys into that Railway service's private variables. The file contains the independent gate credential, operator-selected PIN and dedicated account credentials. Use the private variables editor. Keep it out of Git, build arguments, screenshots and public issue text. A Windows CurrentUser encrypted backup is in `%LOCALAPPDATA%\TRIVENI\UP-RISE\presentation-tenant.dpapi`.
@@ -50,12 +50,13 @@ At the public **Staff sign in** form, a five-digit demo PIN opens the protected 
 
 | Device | Procedure and evidence to record |
 |---|---|
-| Both phones | Install the signed v1.2 APK. Open the production origin, then **Open protected presentation workspace**. Confirm the **UP RISE · Presentation workspace** banner. Unlock with the presenter credential once per browser. Obtain each phone's private four-digit code from `citizen-demo-codes.json`. |
+| Both phones | Install the signed v1.2 APK as an update and open its **UP RISE presentation** workspace. Confirm the **UP RISE · Presentation workspace** banner. Unlock with the presenter credential once per browser. Obtain each phone's private four-digit code from `citizen-demo-codes.json`. |
 | Phone B | Open `/presentation/#profile`, sign in as `citizen_b`, open **Local civic activity**, confirm Lucknow and enable device notifications. Grant Android and browser notification permission. Background and lock B before A submits. |
 | Phone A | Sign in independently as `citizen_a`. Enable device notifications. Open `/presentation/#report/photo`, grant camera permission, photograph a new public road issue in the officer's scope, confirm its actual location and describe the visible damage. Enable **Invite local observations** and submit once. Record the TC receipt and displayed assessment source. |
 | Phone B | Record the lock-screen arrival time. Tap the OS notification and record the LI reference. Submit a corroboration, disagreement or additional information. An officer must clear a photo for community sharing. Until then, B sees the safe issue description and may contribute or wait for clearance. |
 | Officer laptop | Open `/presentation/#desk`, unlock the presenter gate, enter the issued PIN and select **Open workspace**. In the bell, open the notification for A's TC. Check the original photo, location, description, visual assessment or fallback, recommended department, related incidents and B's contribution. Clear a safe photo for sharing where appropriate. Accept with a reason. Assign or update progress. **Request clarification** returns a question to the citizen. **Transfer** requires an eligible department and reason. |
 | All three | Lock A before acceptance. Record the arrival time, tap the acceptance notification and confirm the private TC. Verify B's LI shows **Accepted for processing**. Check the queue, map and incident timeline. Disconnect one device during an update, reconnect, refresh all three and reopen. Record the handset models, browser versions, networks, release SHA, TC, LI, timestamps and any failures. |
+| Second submission | Keep the officer desk open. Leave A signed in and submit “The pipe is broken.” Confirm that both TC references remain visible, B receives the locality invitation and A receives the officer's decision. Repeat with a sanitation report and an ambiguous report. Verify that the ambiguous report appears before assignment. |
 | Administrator | In a separate session, open the same tenant's **System health → Database overview → Trace receipt**. Enter A's new TC. Show its owner reference, photo metadata, actual analysis, routing, contributor, notices, incident and officer history. Keep unrelated records folded. A push provider acknowledgment and a visible phone notification are separate observations. |
 
 If a browser loses its citizen session, reopen the notification link and sign in as its recipient. If the presenter gate has expired, reopen the protected URL and unlock that gate first. When push permission is denied, the bell and locality inbox still retrieve durable events. After an interrupted upload, retry with the same receipt. A closed or unavailable hosted model leaves the saved photograph available for officer review.
@@ -66,7 +67,7 @@ If a browser loses its citizen session, reopen the notification link and sign in
 flowchart LR
   A[Citizen A] --> G[HTTPS presenter gate]
   B[Citizen B] --> G
-  O[Roads officer] --> G
+  O[Central grievance officer] --> G
   G --> S[Same FastAPI application and scoped sessions]
   S <--> D[(Persistent presentation SQLite database)]
   S --> I[AI assessment and officer review]
@@ -79,7 +80,8 @@ A single submission supplies evidence for triage, a private citizen receipt and 
 
 | Acceptance category | Evidence |
 |---|---|
-| Regression | 75 Python tests passed. All eight existing browser suites passed, covering the community workflow, pilot, maps, operations, WhatsApp test transport, consolidated workspaces, responsive layouts and device recovery. The new protected-PIN browser test and the existing hosted-jury restart test also passed. The production build completed with a large-video-chunk advisory. |
+| Regression | 76 Python tests passed. All eight core browser suites passed, covering the community workflow, pilot, maps, operations, WhatsApp test transport, consolidated workspaces, responsive layouts and device recovery. Protected-PIN sign-in, hosted-jury restart and the legacy VERA, product and channel flows also passed. |
+| Four-case mobile browser test | An officer received all four notifications on the live intake desk with no manual refresh. Road and water were accepted and remained visible together. Sanitation routed to its department and the fourth complaint remained visible without an assignment. A stayed signed in across a full browser restart. B received all three eligible locality invitations and A received both acceptance pushes. |
 | PIN browser workflow | Three independent profiles completed submission → contribution → officer PIN → correct TC and original photo → acceptance. Refresh and tenant service restart preserved the records. The separate operational test database retained zero complaints. Cold sign-in recovered both the TC and LI destinations. |
 | Web Push | Two enrolled desktop Chrome profiles received the actual locality and acceptance Web Push messages from the mounted tenant. The browser notification records contained the expected routes. Physical Android lock-screen delivery, taps, camera and independent mobile networks remain open. |
 | Timing | One community run on this laptop over loopback measured 100 ms for the registration HTTP request, 101 ms from XHR send to the upload-completion callback, 97 ms to the fallback audit event, 184 ms to B's visible update, 727 ms to the staff update, 598 ms from contribution to officer update, 278 ms from acceptance to citizen update, and 108 ms for reconnect to the visible missed update. The intervals measure different start and end events. A separate PIN run with real desktop push took 119 ms from submit to receipt. These are single local observations. |

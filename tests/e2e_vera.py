@@ -43,18 +43,21 @@ def check(url,db,officer,reviewer):
             for view in ("overview","priority","orchestrator","updates","map","rooms","authorities","reports","analytics"):
                 page.goto(url+"/#vera/"+view);expect(page.locator("main h1")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),(view,width)
-        page.goto(url+"/#janvaani");page.get_by_label("Your message").fill("A water pipe is leaking near the fictional market.")
+        page.goto(url+"/#janvaani")
+        page.get_by_text("Demo Channel Exercise",exact=True).click()
+        page.get_by_label("Your message").fill("A water pipe is leaking near the fictional market.")
         page.get_by_role("button",name="Send",exact=True).click();page.get_by_role("button",name="1 · Confirm").click()
-        expect(page.locator("main [role=status]")).to_contain_text("Complaint registered")
+        expect(page.locator(".channel-card [role=status]")).to_contain_text("Complaint registered")
         page.get_by_role("button",name="2 · Check status").click()
-        expect(page.locator("main [role=status]")).to_contain_text("Case TC-")
+        expect(page.locator(".channel-card [role=status]")).to_contain_text("Case TC-")
         # A local WAV exercises native audio playback and the real unconfigured provider path.
         import io,wave
         sample=io.BytesIO()
         with wave.open(sample,"wb") as clip:
             clip.setparams((1,2,8000,800,"NONE","not compressed"))
             clip.writeframes(bytes(1600))
-        page.locator('input[type=file]').set_input_files({"name":"exercise.wav","mimeType":"audio/wav","buffer":sample.getvalue()})
+        page.get_by_role("link",name="Open voice reporting").click()
+        page.locator('input[type=file][accept*="audio"]').set_input_files({"name":"exercise.wav","mimeType":"audio/wav","buffer":sample.getvalue()})
         expect(page.locator("audio")).to_be_visible()
         page.get_by_label("Send this clip",exact=False).check()
         with page.expect_response(lambda r:"/janvaani/transcribe" in r.url) as transcription:
