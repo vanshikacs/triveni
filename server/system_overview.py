@@ -101,7 +101,8 @@ def relationship(case_id: str = Query(pattern=r"^TC-[0-9a-f]{32}$"), authorizati
             JOIN citizen_identity u ON n.alias=u.alias JOIN local_issues i ON n.issue=i.id WHERE i.case_id=?
             ORDER BY n.id DESC LIMIT 100""",(case_id,))]
         decision=db.execute("""SELECT json_extract(current,'$.category') category,json_extract(current,'$.urgency') urgency,
-            json_extract(current,'$.suggested_department') suggested_department,json_extract(run_info,'$.fallback') fallback
+            json_extract(current,'$.suggested_department') suggested_department,json_extract(run_info,'$.fallback') fallback,
+            json_extract(run_info,'$.provider_error_code') provider_error_code
             FROM triage_cases WHERE id=?""",(case_id,)).fetchone()
         pushes=[dict(r) for r in db.execute("""SELECT 'locality' audience,n.event,j.state,count(*) devices
             FROM local_push_jobs j JOIN local_notices n ON j.notice=n.id JOIN local_issues i ON i.id=n.issue

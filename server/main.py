@@ -104,6 +104,9 @@ jury_host.mount(app)
 
 @app.middleware("http")
 async def request_metadata(request:Request,call_next):
+    presentation=getattr(app.state,"presentation",None)
+    if presentation and not secrets.compare_digest(request.headers.get("x-triveni-gateway","").encode(),presentation.gateway.encode()):
+        return JSONResponse({"detail":"Presenter access required."},status_code=403)
     token=request_ref.set(uuid4().hex)
     method=request_method.set(request.method)
     path=request_path.set(request.url.path)
@@ -126,7 +129,9 @@ def health():
     with connection() as db:
         db.execute("SELECT id FROM triage_cases LIMIT 1").fetchone()
     _, key, model = settings()
-    return {"ok":True, "fictional_workspace":bool(getattr(app.state,"jury_workspace",False)), "jury_available":jury_host.enabled(), "llm_configured":bool(key), "model":model if key else None}
+    return {"ok":True, "fictional_workspace":bool(getattr(app.state,"jury_workspace",False)), "jury_available":jury_host.enabled(),
+            "presentation_available":jury_host.presentation_enabled(),"presentation_tenant":bool(getattr(app.state,"presentation",None)),
+            "llm_configured":bool(key), "model":model if key else None}
 
 
 @app.get("/api/ready", tags=["Operations"])

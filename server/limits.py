@@ -15,7 +15,7 @@ class IntakeLimits:
             return await self.app(scope,receive,send)
         client=(scope.get("client") or ("unknown",))[0]
         now=time.monotonic()
-        path=scope["path"].removeprefix("/jury-workspace")
+        path=scope["path"].removeprefix("/jury-workspace").removeprefix("/presentation")
         auth=path in {"/api/citizen/login","/api/citizen/register","/api/citizen/recover","/api/staff/login"}
         windows=self.auth_windows if auth else self.windows
         window=windows.setdefault(client,deque())

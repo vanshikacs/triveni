@@ -57,9 +57,13 @@ def assess_pixels(photo, base):
             break
     if category == "sanitation" and re.search(r"\b(bin|bins|dumpster|container)\b", caption, re.I):
         observation, summary = "waste container", "Nature of the issue is uncertain."
+    observations=[observation]
+    if observation=="image inconclusive":
+        if re.search(r"\b(road|street|pavement)\b",caption,re.I):observations.append("road or street in view")
+        if re.search(r"\b(pipe|tube|tubing)\b",caption,re.I):observations.append("tubular object")
     routes = desks(category, base.location)
     data = base.model_dump()
-    data.update(category=category, observations=[observation], local_summary=summary,
+    data.update(category=category, observations=observations, local_summary=summary,
                 summary="Image model caption (unverified): " + caption,
                 suggested_department=routes[0] if len(routes) == 1 else base.suggested_department,
                 uncertainty=list(dict.fromkeys(["officer_visual_confirmation", *base.uncertainty]))[:6],

@@ -1,6 +1,7 @@
 """Prepare private presenter files or register the two citizens on the pinned staging release."""
 import argparse
 import base64
+from getpass import getpass
 import json
 import os
 from pathlib import Path
@@ -85,8 +86,17 @@ if __name__=="__main__":
     cli.add_argument("--workspace",type=Path,required=True)
     cli.add_argument("--register-origin")
     cli.add_argument("--commit")
+    cli.add_argument("--presentation",action="store_true",help="Prepare private variables for the protected /presentation/ tenant.")
     args=cli.parse_args()
-    if args.register_origin:
+    if args.presentation:
+        accounts=prepare(args.workspace)
+        target=args.workspace/"presentation-private.json"
+        if not target.exists():
+            pin=os.getenv("TRIVENI_SETUP_PIN") or getpass("Demonstration officer PIN: ")
+            if not re.fullmatch(r"[0-9]{5}",pin):raise SystemExit("Enter the five-digit presentation PIN.")
+            save_new(target,{"TRIVENI_PRESENTATION_ENABLED":"1","TRIVENI_PRESENTATION_ACCESS_TOKEN":secrets.token_urlsafe(40),
+                             "TRIVENI_PRESENTATION_PIN":pin,"TRIVENI_PRESENTATION_ACCOUNTS":json.dumps(accounts)})
+    elif args.register_origin:
         register(args.workspace,args.register_origin,args.commit or "")
     else:
         prepare(args.workspace)

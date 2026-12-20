@@ -65,6 +65,10 @@ def run():
             sample=Path("data/jury-road-sample.jpg")
             phone.locator("input[type=file][accept='image/jpeg,image/png']").first.set_input_files(sample)
             phone.get_by_label("Invite local observations").check()
+            phone.evaluate("""()=>{const send=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(body){
+                const start=performance.now();this.upload.addEventListener('loadend',()=>{window.reportUploadMs=performance.now()-start},{once:true});
+                return send.call(this,body);
+            }}""")
             with phone.expect_response(lambda r:r.url.endswith("/cases/with-media") and r.request.method=="POST") as sent:
                 phone.get_by_role("button",name="Submit photo report now").click()
             assert sent.value.ok,sent.value.status
@@ -93,8 +97,10 @@ def run():
             expect(phone.get_by_text("Roads desk accepted the report for field inspection.",exact=True)).to_be_visible(timeout=20000)
             phone.get_by_role("button",name="Notifications",exact=True).click()
             expect(phone.get_by_role("link",name="assignment accepted")).to_be_visible()
+            reconnect=time.monotonic()
             b.set_offline(False)
             expect(neighbor.get_by_text("Accepted for processing",exact=True)).to_be_visible(timeout=20000)
+            catchup=round((time.monotonic()-reconnect)*1000)
             assert neighbor.request.get(url+casepath).status==404
             with closing(sqlite3.connect(root/"community.sqlite3")) as db:
                 stamps=dict(db.execute("SELECT action,min(at)*1000 FROM triage_log WHERE case_id=? GROUP BY action",(cid,)))
@@ -106,6 +112,7 @@ def run():
             timing=phone.evaluate("performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/cases/with-media')).at(-1)?.duration")
             def delay(ts,action):return round(ts-stamps[action]) if ts else None
             metrics={"registration_http_ms":round(timing) if timing else None,"citizen_to_staff_ms":delay(staff_seen,"received"),
+                "browser_upload_ms":phone.evaluate("Math.round(window.reportUploadMs)"),"reconnect_to_visible_update_ms":catchup,
                 "citizen_to_community_ms":delay(local_seen,"received"),"community_to_officer_ms":delay(desk.evaluate("window.sawObservation"),"community_contribution_created"),
                 "officer_to_citizen_ms":delay(phone.evaluate("window.sawDecision"),"assignment_accepted"),
                 "fallback_analysis_ms":round(stamps["analysis_failed"]-stamps["received"])}

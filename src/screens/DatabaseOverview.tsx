@@ -10,7 +10,7 @@ type Snapshot = {
 };
 type Relationship = {
   intake_photo:{evidence_id:string;mime:string;bytes:number;analysis:string|null;model:string|null;observations:string|null}|null;
-  assessment:{category:string|null;urgency:string|null;suggested_department:string|null;fallback:string|null};
+  assessment:{category:string|null;urgency:string|null;suggested_department:string|null;fallback:string|null;provider_error_code?:string|null};
   push_events:{audience:string;event:number;state:string;devices:number}[];
   community:{issue:string;contribution:number|null;participant:string|null;kind:string;state:string}[];
   local_notices:{id:number;action:string;seen:number;recipient:string}[];
@@ -65,7 +65,7 @@ export default function DatabaseOverview({token}:{token:string}) {
     <form onSubmit={e=>{e.preventDefault();inspect(input.trim());}}><label>Complaint reference<input className="field" required pattern="TC-[0-9a-f]{32}" placeholder="TC-…" value={input} onChange={e=>setInput(e.target.value)}/></label><button className="primary-link">Trace receipt</button></form>
     {traceError?<p role="alert">{traceError}</p>:selected&&!trace?<p role="status">Loading relationships…</p>:trace&&<section className="space-y-2">
       <h3>Receipt relationships</h3><p>{trace.citizen||'Guest receipt'} → {trace.complaint} · {dateTime(trace.received)}</p>
-      {trace.assessment?.category&&<p>Assessment · {[trace.assessment.category,trace.assessment.urgency,trace.assessment.suggested_department,trace.assessment.fallback].filter(Boolean).join(' · ')}</p>}
+      {trace.assessment?.category&&<p>Assessment · {[trace.assessment.category,trace.assessment.urgency,trace.assessment.suggested_department,trace.assessment.fallback,trace.assessment.provider_error_code].filter(Boolean).join(' · ')}</p>}
       {trace.intake_photo?.model&&<p>Photo model · {trace.intake_photo.model} · {JSON.parse(trace.intake_photo.observations||'[]').join(', ')}</p>}
       {trace.push_events?.map(e=><p key={e.audience+e.event+e.state}>Device delivery · event {e.event} · {e.audience} · {human(e.state)} · {e.devices} device(s)</p>)}
       {trace.intake_photo&&<p>Private intake photo · {trace.intake_photo.evidence_id} · {trace.intake_photo.bytes} bytes · {trace.intake_photo.analysis||'Analysis pending'}</p>}

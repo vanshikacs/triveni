@@ -173,15 +173,11 @@ def run(port, workspace=None, seed_only=False, ready_file=None):
             return {"reset":True}
         app.mount("/",real_app)
         config=uvicorn.Config(app,host="127.0.0.1",port=port,access_log=False)
+        from server.worker_listener import run as serve_worker
         with config.bind_socket() as sock:
             bound=sock.getsockname()[1]
-            if ready_file:
-                dest=Path(ready_file)
-                staged=dest.with_suffix(".pending")
-                staged.write_text(str(bound))
-                os.replace(staged,dest)
             print(f"Five jury cases ready at http://localhost:{bound}/#home",flush=True)
-            uvicorn.Server(config).run(sockets=[sock])
+            serve_worker(config,sock,ready_file)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=5174)

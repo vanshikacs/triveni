@@ -1,5 +1,7 @@
 # TRIVENI AI · Team SheCodes
 
+See the [production verification and protected officer presentation guide](docs/PRODUCTION_ACCEPTANCE.md) for PR #8's live status, tenant activation and two-phone sign-off.
+
 For the v1.1 Android build, shared staging setup, live photo evaluation and device acceptance, see the [UP RISE presenter guide](docs/UP_RISE.md).
 
 For the current integrated build, start with the [pilot walkthrough and readiness matrix](docs/PILOT.md), [local acceptance results](docs/PILOT_TESTS.md) and [HTTP reference](docs/PILOT_API.md).

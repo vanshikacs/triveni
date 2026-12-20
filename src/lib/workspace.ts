@@ -1,6 +1,8 @@
 export const hostedJury = window.location.pathname.startsWith('/jury-workspace/');
-const prefix = 'triveni-hosted-jury:';
-const keyFor = (key: string) => hostedJury ? prefix + key : key;
+export const presentation = window.location.pathname.startsWith('/presentation/');
+export const mountPath = presentation ? '/presentation' : hostedJury ? '/jury-workspace' : '';
+const prefix = presentation ? 'triveni-presentation:' : hostedJury ? 'triveni-hosted-jury:' : '';
+const keyFor = (key: string) => prefix + key;
 
 // A presenter can keep a genuine receipt and a fictional receipt in the same tab.
 export const workspaceSession = {
@@ -9,7 +11,7 @@ export const workspaceSession = {
   removeItem: (key: string) => window.sessionStorage.removeItem(keyFor(key)),
   clear() {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (hostedJury ? key.startsWith(prefix) : key.startsWith('triveni-') && !key.startsWith(prefix)) {
+      if (prefix ? key.startsWith(prefix) : key.startsWith('triveni-') && !key.startsWith('triveni-hosted-jury:') && !key.startsWith('triveni-presentation:')) {
         window.sessionStorage.removeItem(key);
       }
     }

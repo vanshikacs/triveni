@@ -395,7 +395,7 @@ export default function Report({ walkthrough = false,mode }: { walkthrough?: boo
           <p>{live.record.stage.replaceAll('_',' ')} {live.record.current?.urgency}</p>
           {(!live.record.current||live.record.stage==='processing')?<p role="status">Analysis pending</p>:
             <p role="status">{live.record.run_info?.photo_state==='provider_observed'
-              ? 'Live AI photo analysis completed · '+live.record.run_info.model_version
+              ? (live.record.run_info.model_version==='Salesforce/blip-image-captioning-base'?'Offline AI photo analysis completed':'Live AI photo analysis completed')+' · '+live.record.run_info.model_version
               :live.record.run_info?.fallback?'Fallback analysis completed':live.record.run_info?.model_version?'Live AI analysis completed':'Assessment recorded'}
               {(['officer_review','provider_failed'].includes(live.record.run_info?.photo_state||'')||live.record.current?.observations?.includes('image inconclusive')||live.record.current?.uncertainty?.length)?' · Officer review required':''}</p>}
           {(live.record.safety.length > 0 || live.record.current?.urgency === 'P1') &&

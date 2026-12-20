@@ -48,7 +48,7 @@ async function enablePush(key:string,token:string){
   if(!window.isSecureContext||!('PushManager' in window)||!('serviceWorker' in navigator)||!('Notification' in window))throw Error('Device push requires a supported browser and HTTPS.');
   if(await Notification.requestPermission()!=='granted')throw Error('Device notifications are disabled. Updates remain in Local civic activity.');
   const reg=await navigator.serviceWorker.getRegistration();
-  if(!reg?.active)throw Error('Open the installed site again after the service worker is ready.');
+  if(!reg?.active||reg.scope!==new URL('./',location.href).href)throw Error('Open the site again after its notification service is ready.');
   const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
   let sub=await reg.pushManager.getSubscription();
   const previous=sub?.options.applicationServerKey;

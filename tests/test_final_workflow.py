@@ -284,6 +284,11 @@ class FinalWorkflow(unittest.TestCase):
             case=self.call("POST","/cases",self.owner,dict(request_id=str(uuid4()),text="Water leaking at the library gate.",location_id=self.place))
             while deliver():pass
             item=next(n for n in self.call("GET","/officer/notifications",self.admin) if n["case_id"]==case["id"])
+            # The lifespan worker may already own this job when the manual drain finishes.
+            deadline=time.monotonic()+5
+            while item["state"]=="sending" and time.monotonic()<deadline:
+                time.sleep(.02)
+                item=next(n for n in self.call("GET","/officer/notifications",self.admin) if n["id"]==item["id"])
             self.assertEqual(item["state"],"smtp_accepted")
             msg=smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
             self.assertEqual(msg["To"],"desk@test.example")

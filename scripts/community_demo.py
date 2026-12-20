@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 import uvicorn
+from types import SimpleNamespace
 
 AREA="municipal_corporation-249234"
 
@@ -26,12 +27,33 @@ def run(args):
         marker.write_text("TRIVENI synthetic local activity",encoding="ascii")
     if marker.read_text(encoding="ascii")!="TRIVENI synthetic local activity":raise SystemExit("Invalid workspace marker.")
     path=root/"community.sqlite3"
+    gateway=os.getenv("TRIVENI_INTERNAL_GATEWAY","")
+    hosted=bool(getattr(args,"ready_file",None))
+    pin=os.getenv("TRIVENI_PRESENTATION_PIN","")
+    if hosted and (args.reset or args.host!="127.0.0.1" or len(gateway)<32 or not (pin.isascii() and pin.isdecimal() and len(pin)==5)):
+        raise SystemExit("Protected presenter configuration is incomplete.")
+    model_key=os.getenv("TRIVENI_PRESENTATION_MODEL_KEY")
+    model_name=os.getenv("TRIVENI_PRESENTATION_MODEL") or "gpt-4o-mini"
+    presenter_accounts=os.getenv("TRIVENI_PRESENTATION_ACCOUNTS")
+    if hosted:
+        args.offline_model=os.getenv("TRIVENI_PRESENTATION_LOCAL_MODEL")
+        args.offline_config=os.getenv("TRIVENI_PRESENTATION_LOCAL_CONFIG")
     with closing(sqlite3.connect(root/"presenter.lock",timeout=0)) as lock:
         lock.execute("BEGIN EXCLUSIVE")
         for k in tuple(os.environ):
             if k.startswith(("TRIVENI_","TWILIO_","AGORA_","ANTHROPIC_","OPENAI_","WHATSAPP_")):
                 os.environ.pop(k)
         accounts=root/"presenter-accounts.json"
+        if hosted:
+            from scripts.prepare_up_rise import prepare,save_new
+            if presenter_accounts:
+                values=json.loads(presenter_accounts)
+                names={"citizen_a","citizen_b","roads_officer","administrator"}
+                if not isinstance(values,dict) or set(values)!=names or not all(isinstance(s,str) and len(s)>=32 for s in values.values()) or len(set(values.values()))!=4:
+                    raise SystemExit("Invalid private presenter account configuration.")
+                save_new(accounts,values)
+                if json.loads(accounts.read_text(encoding="utf8"))!=values:raise SystemExit("Existing presenter credentials differ.")
+            prepare(root)
         if not accounts.exists():
             with accounts.open("x",encoding="utf8") as f:
                 json.dump({k:secrets.token_urlsafe(32) for k in ("citizen_a","citizen_b","roads_officer","administrator")},f,indent=2)
@@ -44,6 +66,8 @@ def run(args):
                 os.environ.update(TRIVENI_VISION_ENABLED="1",TRIVENI_VISION_PROVIDER="blip_local",TRIVENI_BLIP_MODEL_PATH=str(args.offline_model),
                                   TRIVENI_BLIP_CONFIG_PATH=str(args.offline_config or args.offline_model),HF_HUB_OFFLINE="1")
             if args.commit:os.environ["TRIVENI_RELEASE_COMMIT"]=args.commit
+            if hosted and model_key and not args.offline_model:
+                os.environ.update(OPENAI_API_KEY=model_key,OPENAI_MODEL=model_name,TRIVENI_VISION_ENABLED="1")
         os.environ.update(TRIVENI_SERVE_WEB="1",TRIVENI_DATA_DB=str(path),TRIVENI_REVIEWER_TOKEN=creds["administrator"],
             TRIVENI_DESK_ACCOUNTS=json.dumps({"roads_officer":{"token":creds["roads_officer"],"department":"TRV-roads","location_ids":[AREA]}}))
         from server import accounts as users,cases
@@ -57,11 +81,21 @@ def run(args):
                 with cases.connection(True) as db:db.execute("INSERT OR REPLACE INTO local_preferences VALUES(?,?,1)",(alias,AREA))
             with closing(sqlite3.connect(path)) as source,closing(sqlite3.connect(root/"baseline.pending")) as dest:source.backup(dest)
             (root/"baseline.pending").replace(baseline)
+        elif hosted and not path.exists():
+            raise SystemExit("Presentation database is missing from its initialized volume.")
         elif args.reset or not path.exists():
             with closing(sqlite3.connect(baseline)) as source,closing(sqlite3.connect(path)) as dest:source.backup(dest)
         print("Private presenter credentials:",accounts,flush=True)
         print("Synthetic locality: Lucknow Municipal Corporation. Open /#report/photo, /#community and /#desk.",flush=True)
-        uvicorn.run("server.main:app",host=args.host,port=args.port,ssl_certfile=args.tls_cert,ssl_keyfile=args.tls_key,access_log=False)
+        if hosted:
+            from server.main import app
+            app.state.presentation=SimpleNamespace(gateway=gateway,pin=pin,officer=creds["roads_officer"])
+            config=uvicorn.Config(app,host=args.host,port=0,access_log=False)
+            from server.worker_listener import run as serve_worker
+            with config.bind_socket() as sock:
+                serve_worker(config,sock,args.ready_file)
+        else:
+            uvicorn.run("server.main:app",host=args.host,port=args.port,ssl_certfile=args.tls_cert,ssl_keyfile=args.tls_key,access_log=False)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
@@ -74,5 +108,6 @@ if __name__=="__main__":
     parser.add_argument("--offline-model",type=Path)
     parser.add_argument("--offline-config",type=Path)
     parser.add_argument("--commit")
+    parser.add_argument("--ready-file",type=Path,help=argparse.SUPPRESS)
     parser.add_argument("--reset",action="store_true",help="Restore only this marked demo workspace from its baseline.")
     run(parser.parse_args())

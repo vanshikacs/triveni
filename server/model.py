@@ -22,6 +22,10 @@ stay unknown. Identify immediate danger, negation, drills, conflicting accounts 
 A plausible active threat requires P1 and human review. Never diagnose, dispatch, promise action or
 invent a landmark, number of people or evidence. Preserve uncertainty about language or category."""
 
+BILLING_ERRORS={"insufficient_quota","billing_hard_limit_reached","credit_balance_exhausted","organization_spend_limit_exceeded",
+                "project_spend_limit_exceeded","api_key_spend_limit_exceeded","organization_usage_limit_exceeded"}
+KNOWN_PROVIDER_ERRORS=BILLING_ERRORS|{"rate_limit_exceeded","rate_limit_error","slow_down","model_not_found","permission_denied","invalid_api_key"}
+
 
 def settings():
     custom = os.getenv("TRIVENI_LLM_BASE_URL", "").strip()
@@ -53,17 +57,20 @@ class Run:
     cost_usd: float | None
     attempts: int
     models_used: tuple[str,...] = ()
+    provider_error_code: str | None = None
 
     def audit(self):
         d = self.decision
         return dict(rule_version=VERSION, model_version=self.model, category=d.category, urgency=d.urgency,
                     department=d.suggested_department, indicators=d.emergency_indicators, uncertainty=d.uncertainty,
-                    fallback=self.fallback, latency_ms=self.latency_ms, estimated_cost_usd=self.cost_usd, attempts=self.attempts,models_used=list(self.models_used))
+                    fallback=self.fallback, latency_ms=self.latency_ms, estimated_cost_usd=self.cost_usd, attempts=self.attempts,models_used=list(self.models_used),
+                    provider_error_code=self.provider_error_code)
 
 
 class VisualExtraction(Extraction):
     observations:list[Literal["uneven road surface","visible surface opening","standing water","scattered waste",
-                              "damaged fixture","visible pipe","lighting fixture","waste container","image inconclusive"]]=Field(max_length=5)
+                              "damaged fixture","visible pipe","lighting fixture","waste container","road or street in view",
+                              "tubular object","image inconclusive"]]=Field(max_length=5)
     local_summary:Literal["Possible road surface damage.","Possible waste accumulation.","Possible water infrastructure fault.",
                           "Possible lighting fixture fault.","Possible power infrastructure fault.","Nature of the issue is uncertain."]
 
@@ -82,6 +89,7 @@ async def assess(text, location_id, label="", *, use_model=True, transport=None,
     attempts, cost, error = 0, 0.0, None
     decision = base
     models_used=[]
+    provider_error_code=None
     endpoint = urlsplit(url)
     if not use_model:
         error = "rules_only"
@@ -171,10 +179,19 @@ async def assess(text, location_id, label="", *, use_model=True, transport=None,
                         missing_information=list(dict.fromkeys(base.missing_information+proposed.missing_information))[:5],
                         uncertainty=sorted(flags)))
                     error = None
+                    provider_error_code=None
                     break
                 except httpx.HTTPStatusError as exc:
                     status = exc.response.status_code
                     error = "provider_http_"+str(status)
+                    try:
+                        body=exc.response.json().get("error",{})
+                        value=body.get("code") or body.get("type")
+                    except (AttributeError,ValueError):
+                        value=None
+                    provider_error_code=value if isinstance(value,str) and value in KNOWN_PROVIDER_ERRORS else None
+                    if status==429 or provider_error_code in BILLING_ERRORS:
+                        break
                     if status != 429 and status < 500:
                         break
                 except (httpx.HTTPError, asyncio.TimeoutError):
@@ -185,4 +202,4 @@ async def assess(text, location_id, label="", *, use_model=True, transport=None,
                     await asyncio.sleep(.15)
         if transport is None:
             observed((url,model),bool(error and (error=="provider_unavailable" or error.startswith("provider_http_"))))
-    return Run(decision, models_used[-1] if models_used else None, error, round((perf_counter()-start)*1000, 2), cost, attempts,tuple(models_used))
+    return Run(decision, models_used[-1] if models_used else None, error, round((perf_counter()-start)*1000, 2), cost, attempts,tuple(models_used),provider_error_code)

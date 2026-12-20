@@ -79,7 +79,7 @@ async def verify(output,folder,provider):
                 row=db.execute("SELECT state,model,observations FROM photo_assessments WHERE case_id=?",(receipt["id"],)).fetchone()
             d=result["current"]
             item.update(state=row["state"],model=row["model"],observations=json.loads(row["observations"]),
-                attempts=result["run_info"]["attempts"],fallback=result["run_info"]["fallback"],category=d["category"],urgency=d["urgency"],
+                attempts=result["run_info"]["attempts"],fallback=result["run_info"]["fallback"],provider_error_code=result["run_info"].get("provider_error_code"),category=d["category"],urgency=d["urgency"],
                 department=d["suggested_department"],summary=d["summary"],evidence=d["evidence"],uncertainty=d["uncertainty"],
                 missing_information=d["missing_information"],next_action=result["run_info"]["next_action"])
             item["category_matches"]=row["state"]=="provider_observed" and d["category"]==expected

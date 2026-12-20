@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from .datasets import database_path
 from .intelligence import Extraction, Category, Urgency, VERSION, desks, deterministic, features, incident_candidates, locations, resolve, safety, ASSETS
@@ -266,7 +266,10 @@ def staff(header, *, reviewer=False):
 
 
 @router.post("/staff/login")
-def login(authorization:str=Header(default="")):
+def login(authorization:str=Header(default=""),request:Request=None):
+    tenant=getattr(request.app.state,"presentation",None) if request else None
+    if tenant and authorization.startswith("Bearer ") and hmac.compare_digest(authorization[7:].encode(),tenant.pin.encode()):
+        authorization="Bearer "+tenant.officer
     actor=raw_actor(authorization)
     token="TS-"+secrets.token_urlsafe(32)
     expires=time.time()+3600

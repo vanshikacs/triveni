@@ -1,4 +1,4 @@
-import { workspaceSession, hostedJury } from './workspace';
+import { workspaceSession, mountPath } from './workspace';
 import { useEffect, useRef, useState } from 'react';
 
 export interface Decision {
@@ -13,7 +13,7 @@ export interface LiveCase {
   emergency_desks?: string[]; candidates?: {incident_id: string; shared_features: string[]; evidence_ref: string}[];
   run_info: {fallback: string | null; latency_ms: number; estimated_cost_usd: number | null; model_version: string | null;suggested_title?:string;next_action?:string;photo_state?:string} | null;
 }
-export const api = hostedJury ? '/jury-workspace/api' : (import.meta.env.VITE_TRIVENI_API || '/api').replace(/\/$/, '');
+export const api = mountPath ? mountPath+'/api' : (import.meta.env.VITE_TRIVENI_API || '/api').replace(/\/$/, '');
 export async function request<T>(path: string, headers: Record<string,string>, body?: unknown,signal?:AbortSignal): Promise<T> {
   const abort=new AbortController(),timeout=window.setTimeout(()=>abort.abort(),30000);
   const cancel=()=>abort.abort();signal?.addEventListener("abort",cancel,{once:true});if(signal?.aborted)cancel();

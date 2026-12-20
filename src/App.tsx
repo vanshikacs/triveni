@@ -30,7 +30,7 @@ function readRoute(){
   if(raw.includes('/'))return raw.split('/');
   const split=raw.indexOf('-');return split<0?[raw]:[raw.slice(0,split),raw.slice(split+1)];
 }
-type WorkspaceKind = 'checking' | 'demo' | 'staff' | 'unavailable';
+type WorkspaceKind = 'checking' | 'demo' | 'staff' | 'presentation' | 'unavailable';
 function demoSession(role:string){
   return request<Staff>('/showcase/enter/'+encodeURIComponent(role),{},{});
 }
@@ -41,7 +41,7 @@ function SignIn({route,enter,locale,workspace,scene}:{route:string;enter:(s:Staf
   const demo=workspace==='demo';
   async function submit(e:React.FormEvent){
     e.preventDefault();
-    if(busy || (workspace!=='staff' && !demo))return;
+    if(busy || workspace==='checking' || workspace==='unavailable')return;
     setError('');setBusy(true);
     try{
       const data=demo ? await demoSession(scene?'case-'+scene.slug:'supervisor') : await request<Staff>('/staff/login',{Authorization:'Bearer '+token.trim()},{});
@@ -55,8 +55,8 @@ function SignIn({route,enter,locale,workspace,scene}:{route:string;enter:(s:Staf
     {workspace==='checking' ? <p role="status">{t('Connecting to the workspace…','कार्यक्षेत्र से जुड़ रहे हैं…')}</p>
       : workspace==='unavailable' ? <><p role="alert">{t('The workspace could not be reached.','कार्यक्षेत्र से संपर्क नहीं हो सका।')}</p><button className="primary-link" onClick={()=>location.reload()}>{t('Retry connection','फिर कोशिश करें')}</button></>
       : <form onSubmit={submit}>
-        <p>{demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
-        {!demo&&<label>{t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>}
+        <p>{workspace==='presentation'&&!stateOnly.has(route)?t('Enter your presenter-issued PIN to open the Lucknow roads queue.','लखनऊ सड़क विभाग की कतार खोलने के लिए अपना प्रस्तुति पिन दर्ज करें।'):demo?(scene?t('Enter the assigned exercise department to review this case.','यह मामला देखने के लिए संबंधित अभ्यास विभाग खोलें।'):t('Enter as the exercise supervisor to explore fictional incidents.','काल्पनिक घटनाएँ देखने के लिए अभ्यास पर्यवेक्षक के रूप में प्रवेश करें।')):t('Paste the staff access token issued for this workspace.','इस कार्यक्षेत्र के लिए जारी कर्मचारी टोकन पेस्ट करें।')}</p>
+        {!demo&&<label>{workspace==='presentation'&&!stateOnly.has(route)?t('Demo officer PIN or staff token','डेमो अधिकारी पिन या कर्मचारी टोकन'):t(label,'कर्मचारी प्रवेश टोकन')}<input className="field" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/></label>}
         <button className="primary-link" disabled={busy}>{busy?t('Verifying…','जाँच जारी…'):demo?t('Open demo staff dashboard','डेमो कर्मचारी डैशबोर्ड खोलें'):route==='command'?t('Open queue','कतार खोलें'):t('Open workspace','कार्यक्षेत्र खोलें')}</button>
         {error&&<p role="alert">{error}</p>}
       </form>}
@@ -79,13 +79,15 @@ export default function App(){
   type Scenes={active:Ticket;multi:Ticket;historical_quarter:string;featured?:FeaturedCase[]};
   const [showcase,setShowcase]=useState<Scenes|null>(null),[exerciseError,setExerciseError]=useState('');
   const [juryAvailable,setJuryAvailable]=useState(false);
+  const [presentationAvailable,setPresentationAvailable]=useState(false);
   const [workspace,setWorkspace]=useState<WorkspaceKind>('checking');
   const [enteringDesk,setEnteringDesk]=useState(false);
   useEffect(()=>{let active=true;
-    request<{fictional_workspace?:boolean;jury_available?:boolean}>('/health',{}).then(h=>{
+    request<{fictional_workspace?:boolean;jury_available?:boolean;presentation_available?:boolean;presentation_tenant?:boolean}>('/health',{}).then(h=>{
       if(!active)return;
       setJuryAvailable(!!h.jury_available);
-      setWorkspace(h.fictional_workspace?'demo':'staff');
+      setPresentationAvailable(!!h.presentation_available);
+      setWorkspace(h.presentation_tenant?'presentation':h.fictional_workspace?'demo':'staff');
       if(h.fictional_workspace)void request<Scenes&{token:string}>('/showcase/enter/citizen',{},{}).then(s=>{
         if(active){
           if(!workspaceSession.getItem('triveni-personal-account')){
@@ -160,6 +162,8 @@ export default function App(){
     </div></details></aside>}>
 
     {exerciseError&&<p role="alert">{exerciseError}</p>}
+    {presentationAvailable&&(seg==='home'||seg==='desk'||seg==='profile')&&<p className="citizen-page"><a className="primary-link" href={'/presentation/#'+seg}>{words(locale,'Open protected presentation workspace','सुरक्षित प्रस्तुति कार्यक्षेत्र खोलें')}</a></p>}
+    {workspace==='presentation'&&<p className="recording-banner">{words(locale,'UP RISE · Presentation workspace','UP RISE · प्रस्तुति कार्यक्षेत्र')}</p>}
     {featured.length>0&&(seg==='home'||(seg==='overview'&&staff)||((seg==='desk'&&staff||seg==='history')&&selectedScene))&&
       <JuryCases scenes={featured} selected={seg==='desk'||seg==='history'?param:undefined}
         busy={enteringDesk} openDesk={scene=>void openDesk(scene)} openReceipt={openReceipt}/>}
